@@ -12,6 +12,10 @@ const route = defineCordoRoute(async i => {
   const channelId = i.channel?.id ?? i.rawInteraction.channel_id ?? null
   const guildId = i.guild?.id ?? i.rawInteraction.guild_id ?? null
 
+  // '0' = GUILD_INSTALL. Without it the bot can't post in the channel or DM users who haven't installed it,
+  // so others subscribing via +1 would never get notified.
+  const isGuildInstalled = !!(i.rawInteraction as any).authorizing_integration_owners?.['0']
+
   let sourceId = i.command.type === 'message'
     ? i.command.target.id
     : (await ackAndFetchReply(i))?.id ?? null
@@ -24,6 +28,7 @@ const route = defineCordoRoute(async i => {
       guildId,
       userId: i.user.id,
       sourceId,
+      showSubscribe: isGuildInstalled,
     })
 
     i.render(...result.components)

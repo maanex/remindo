@@ -12,6 +12,8 @@ export type CreateReminderParams = {
   sourceId?: string | null
   referenceDate?: Date
   kevMode?: boolean
+  /** Show the +1 button. Only useful if the bot can actually reach other users (i.e. it's installed in the server). Default true. */
+  showSubscribe?: boolean
 }
 
 export type CreateReminderResult = {
@@ -78,11 +80,13 @@ export async function createReminder(params: CreateReminderParams): Promise<Crea
   //   text(messageText),
   //   subscribeButton,
   // )
-  const components = [
-    section(
-      text(messageText)
-    ).decorate(subscribeButton)
-  ]
+  const components = params.showSubscribe === false
+    ? [text(messageText)]
+    : [
+        section(
+          text(messageText)
+        ).decorate(subscribeButton)
+      ]
 
   return {
     registeredIds,
