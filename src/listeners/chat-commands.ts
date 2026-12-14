@@ -1,6 +1,6 @@
 import { MessageFlags, type Message } from 'discord.js'
 import { splitTimeAndTitle, type TimeAndTitle } from '../lib/resolve-time'
-import { createReminder } from '../lib/create-reminder'
+import { createReminder } from '../services/reminders/create'
 import { renderCordoComponents } from '../lib/cordo'
 import { truncateString } from '../lib/text'
 

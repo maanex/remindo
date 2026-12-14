@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { parseChatCommand } from './chat-commands'
+import { parseChatCommand } from '../../src/listeners/chat-commands'
 
 describe('parseChatCommand', () => {
   const cases: Array<{ input: string, expected: ReturnType<typeof parseChatCommand> }> = [

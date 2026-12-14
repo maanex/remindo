@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { resolveTimeRules, splitTimeAndTitle, type TimeAndTitle } from './resolve-time'
+import { resolveTimeRules, splitTimeAndTitle, type TimeAndTitle } from '../../src/lib/resolve-time'
 
 describe('resolveTimeRules', () => {
   const fixedReference = new Date('2026-10-14T12:00:00Z')

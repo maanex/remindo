@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buildIcalendar, escapeIcalText, foldIcalLine, formatIcalInZone, formatIcalUtc } from './ical'
+import { buildIcalendar, escapeIcalText, foldIcalLine, formatIcalInZone, formatIcalUtc } from '../../../src/services/reminders/ical'
 
 describe('ical', () => {
   test('escapes text values', () => {

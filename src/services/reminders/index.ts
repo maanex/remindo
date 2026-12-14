@@ -1,25 +1,22 @@
 import { MessageFlags, type Client, type TextChannel } from 'discord.js'
 import { nanoid } from 'nanoid'
 import { rrulestr } from 'rrule'
-import { db, type Reminder } from '../db'
-import { renderReminderComponents } from '../lib/reminder-ui'
+import { db, type Reminder } from '../../db'
+import { renderReminderComponents } from './ui'
 
 export type ReminderData = Reminder & {
   subscribers: string[]
 }
 
 /**
- * Reminders live in one of three tiers:
- * - local:   one-off, due in < MAX_TIME_LOCAL. Memory only (id prefixed with LOCAL_PREFIX), lost on restart.
- * - hybrid:  persisted, due in < MAX_TIME_HYBRID. In the db and additionally held in memory with a timer.
- * - persisted: everything else. Only in the db, picked up by checkDueReminders shortly before it is due.
+ * All reminders live in the db, which is the single source of truth. Timers only handle precise timing:
+ * every CHECK_INTERVAL, checkDueReminders arms a timer for each reminder due before the next check, and
+ * reminders created already that close to their due time get one right away. Timers re-read the reminder
+ * from the db when they fire.
  * Triggered one-off reminders are kept (triggered_at set) for PRUNE_AFTER so they can still be snoozed.
  */
-const MAX_TIME_LOCAL = 1000 * 30 // 30 seconds
-const MAX_TIME_HYBRID = 1000 * 60 * 5 // 5 minutes
 const CHECK_INTERVAL = 1000 * 30 // 30 seconds
 const PRUNE_AFTER = 1000 * 60 * 60 * 24 // 24 hours
-const LOCAL_PREFIX = 'local_'
 
 type Timer = ReturnType<typeof setTimeout>
 
@@ -31,20 +28,10 @@ export function getDiscordClient(): Client | null {
   return discordClient
 }
 
-const localOnly = new Map<string, ReminderData>()
-const hybrid = new Map<string, ReminderData>()
 const timers = new Map<string, Timer>()
 const inFlight = new Set<string>()
 
-function isLocal(id: string): boolean {
-  return id.startsWith(LOCAL_PREFIX)
-}
-
 // --- Database Helpers ---
-
-function getSubscribersFromDb(reminderId: string): string[] {
-  return getSubscribersByReminder([ reminderId ]).get(reminderId) ?? []
-}
 
 /** Subscribers of all given reminders in one query, keyed by reminder id */
 function getSubscribersByReminder(reminderIds: string[]): Map<string, string[]> {
@@ -101,17 +88,7 @@ function saveReminderToDb(reminder: ReminderData) {
   }
 }
 
-function deleteReminderFromDb(id: string) {
-  db.query(`DELETE FROM reminder WHERE id = $id`).run({ $id: id })
-}
-
-// --- Timer Helpers ---
-
-function scheduleTimer(id: string, fn: () => void, delayMs: number) {
-  clearTimer(id)
-  const timer = setTimeout(fn, Math.max(0, delayMs))
-  timers.set(id, timer)
-}
+// --- Timers ---
 
 function clearTimer(id: string) {
   const existing = timers.get(id)
@@ -121,31 +98,31 @@ function clearTimer(id: string) {
   }
 }
 
-/** Puts a persisted reminder into the hybrid tier if it is due soon */
-function scheduleIfDueSoon(data: ReminderData) {
-  const delta = data.time - Date.now()
-  if (delta >= MAX_TIME_HYBRID)
+/** Arms a timer if the reminder is due before the next check would pick it up */
+function scheduleIfDueSoon(id: string, time: number) {
+  const delay = time - Date.now()
+  if (delay >= CHECK_INTERVAL)
     return
-  hybrid.set(data.id, data)
-  scheduleTimer(data.id, () => triggerReminder(data), delta)
+
+  clearTimer(id)
+  timers.set(id, setTimeout(() => {
+    timers.delete(id)
+    const reminder = getReminder(id)
+    if (reminder && !reminder.triggered_at)
+      triggerReminder(reminder).catch(err => console.error(`Failed to trigger reminder ${id}:`, err))
+  }, Math.max(0, delay)))
 }
 
 // --- Core Reminder Actions ---
 
 export function getReminder(id: string): ReminderData | null {
-  const inMemory = localOnly.get(id) ?? hybrid.get(id)
-  if (inMemory)
-    return inMemory
-
   const row = db.query(`SELECT * FROM reminder WHERE id = $id`).get({ $id: id }) as Reminder | null
   return row ? toReminderData([ row ])[0]! : null
 }
 
 export function deleteReminder(id: string) {
   clearTimer(id)
-  localOnly.delete(id)
-  hybrid.delete(id)
-  deleteReminderFromDb(id)
+  db.query(`DELETE FROM reminder WHERE id = $id`).run({ $id: id })
 }
 
 export async function registerReminder(params: {
@@ -158,11 +135,8 @@ export async function registerReminder(params: {
   snooze_count?: number
   user_id: string
 }): Promise<string> {
-  const delta = params.time - Date.now()
-  const local = !params.rrule && delta < MAX_TIME_LOCAL
-
   const reminder: ReminderData = {
-    id: (local ? LOCAL_PREFIX : '') + nanoid(),
+    id: nanoid(),
     time: params.time,
     title: params.title ?? null,
     channel_id: params.channel_id,
@@ -175,35 +149,16 @@ export async function registerReminder(params: {
     subscribers: [ params.user_id ],
   }
 
-  if (local) {
-    localOnly.set(reminder.id, reminder)
-    if (delta <= 0)
-      await triggerReminder(reminder)
-    else
-      scheduleTimer(reminder.id, () => triggerReminder(reminder), delta)
-    return reminder.id
-  }
-
   saveReminderToDb(reminder)
-  if (delta <= 0)
+  if (reminder.time <= Date.now())
     await triggerReminder(reminder)
   else
-    scheduleIfDueSoon(reminder)
+    scheduleIfDueSoon(reminder.id, reminder.time)
   return reminder.id
 }
 
+/** Returns false if the user was already subscribed */
 export function subscribeUser(userId: string, reminderId: string): boolean {
-  const local = localOnly.get(reminderId)
-  if (local) {
-    if (!local.subscribers.includes(userId)) local.subscribers.push(userId)
-    return true
-  }
-
-  const hyb = hybrid.get(reminderId)
-  if (hyb && !hyb.subscribers.includes(userId)) {
-    hyb.subscribers.push(userId)
-  }
-
   const res = db.query(`
     INSERT OR IGNORE INTO reminder_sub (reminder_id, user_id)
     VALUES ($reminder_id, $user_id)
@@ -212,22 +167,8 @@ export function subscribeUser(userId: string, reminderId: string): boolean {
   return res.changes > 0
 }
 
+/** Removes the user; deletes the reminder if nobody is left */
 export function unsubscribeUser(userId: string, reminderId: string): { unsubscribed: boolean, deleted: boolean } {
-  const local = localOnly.get(reminderId)
-  if (local) {
-    local.subscribers = local.subscribers.filter(id => id !== userId)
-    if (local.subscribers.length === 0) {
-      deleteReminder(reminderId)
-      return { unsubscribed: true, deleted: true }
-    }
-    return { unsubscribed: true, deleted: false }
-  }
-
-  const hyb = hybrid.get(reminderId)
-  if (hyb) {
-    hyb.subscribers = hyb.subscribers.filter(id => id !== userId)
-  }
-
   db.query(`
     DELETE FROM reminder_sub
     WHERE reminder_id = $reminder_id AND user_id = $user_id
@@ -253,19 +194,11 @@ export function getRemindersForUser(userId: string): ReminderData[] {
     ORDER BY r.time ASC
   `).all({ $userId: userId }) as Reminder[]
 
-  const reminders = toReminderData(rows)
-
-  for (const local of localOnly.values()) {
-    if (!local.triggered_at && local.subscribers.includes(userId)) {
-      reminders.push(local)
-    }
-  }
-
-  return reminders.sort((a, b) => a.time - b.time)
+  return toReminderData(rows)
 }
 
 /**
- * Returns all active persisted reminders matching every provided filter.
+ * Returns all active reminders matching every provided filter.
  * At least one filter must be set.
  */
 export function getRemindersByScope(scope: { userId?: string, guildId?: string, channelId?: string }): Reminder[] {
@@ -319,7 +252,7 @@ function rollForwardRecurring(data: ReminderData): boolean {
       $time: data.time,
       $id: data.id,
     })
-    scheduleIfDueSoon(data)
+    scheduleIfDueSoon(data.id, data.time)
     return true
   } catch (err) {
     console.error('Failed to calculate next occurrence for recurring reminder:', err)
@@ -328,19 +261,13 @@ function rollForwardRecurring(data: ReminderData): boolean {
 }
 
 function pruneTriggeredReminders(now: number) {
-  const pruneCutoff = now - PRUNE_AFTER
   try {
     db.query(`
       DELETE FROM reminder
       WHERE triggered_at IS NOT NULL AND triggered_at > 0 AND triggered_at < $pruneCutoff
-    `).run({ $pruneCutoff: pruneCutoff })
+    `).run({ $pruneCutoff: now - PRUNE_AFTER })
   } catch (err) {
     console.error('Failed to prune old triggered reminders:', err)
-  }
-
-  for (const [ id, local ] of localOnly.entries()) {
-    if (local.triggered_at && local.triggered_at < pruneCutoff)
-      localOnly.delete(id)
   }
 }
 
@@ -354,13 +281,12 @@ export async function checkDueReminders() {
     ORDER BY time ASC
   `).all({ $cutoff: now + CHECK_INTERVAL }) as Reminder[]
 
-  const pending = dueRows.filter(row => !hybrid.has(row.id) && !timers.has(row.id) && !inFlight.has(row.id))
+  const pending = dueRows.filter(row => !timers.has(row.id) && !inFlight.has(row.id))
   for (const data of toReminderData(pending)) {
-    const delay = data.time - now
-    if (delay <= 0)
+    if (data.time <= now)
       await triggerReminder(data)
     else
-      scheduleTimer(data.id, () => triggerReminder(data), delay)
+      scheduleIfDueSoon(data.id, data.time)
   }
 }
 
@@ -371,12 +297,9 @@ export async function triggerReminder(data: ReminderData) {
 
   try {
     clearTimer(data.id)
-    hybrid.delete(data.id)
 
-    // Authoritative check on subscribers
-    if (!isLocal(data.id))
-      data.subscribers = getSubscribersFromDb(data.id)
-
+    // the caller's copy may be stale (e.g. someone subscribed since it was loaded)
+    data.subscribers = getSubscribersByReminder([ data.id ]).get(data.id) ?? []
     if (!data.subscribers.length) {
       deleteReminder(data.id)
       return
@@ -391,14 +314,10 @@ export async function triggerReminder(data: ReminderData) {
 
     // Mark as triggered; kept around for PRUNE_AFTER so it can still be snoozed
     data.triggered_at = Date.now()
-    if (isLocal(data.id)) {
-      localOnly.set(data.id, data)
-    } else {
-      db.query(`UPDATE reminder SET triggered_at = $now WHERE id = $id`).run({
-        $now: data.triggered_at,
-        $id: data.id,
-      })
-    }
+    db.query(`UPDATE reminder SET triggered_at = $now WHERE id = $id`).run({
+      $now: data.triggered_at,
+      $id: data.id,
+    })
   } finally {
     inFlight.delete(data.id)
   }

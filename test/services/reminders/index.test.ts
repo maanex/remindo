@@ -2,11 +2,11 @@ import { afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import type { Client } from 'discord.js'
 
 // rendering needs a mounted cordo instance; the service only passes the result through
-mock.module('../lib/reminder-ui', () => ({
+mock.module('../../../src/services/reminders/ui', () => ({
   renderReminderComponents: () => [],
 }))
 
-const { db } = await import('../db')
+const { db } = await import('../../../src/db')
 const {
   checkDueReminders,
   getReminder,
@@ -16,7 +16,7 @@ const {
   stopReminders,
   subscribeUser,
   unsubscribeUser,
-} = await import('./reminders')
+} = await import('../../../src/services/reminders/index')
 
 type Sent = { channelId?: string, userId?: string, allowedUsers?: string[] }
 
@@ -70,18 +70,16 @@ describe('registerReminder', () => {
   it('persists reminders that are far away without firing them', async () => {
     const id = await registerReminder(base({ title: 'later' }))
 
-    expect(id.startsWith('local_')).toBe(false)
     expect(dbRow(id).title).toBe('later')
     expect((getReminder(id))?.subscribers).toEqual([ 'alice' ])
     expect(sent).toHaveLength(0)
   })
 
-  it('keeps reminders due within 30s in memory only and fires them on time', async () => {
+  it('persists reminders due within seconds and fires them on time', async () => {
     const id = await registerReminder(base({ time: Date.now() + 20 }))
 
-    expect(id.startsWith('local_')).toBe(true)
-    expect(dbRow(id)).toBeNull()
-    expect(getReminder(id)).not.toBeNull()
+    expect(dbRow(id)).not.toBeNull()
+    expect(sent).toHaveLength(0)
 
     await sleep(60)
     expect(sent).toEqual([ { channelId: 'chan', allowedUsers: [ 'alice' ] } ])
@@ -110,7 +108,6 @@ describe('recurring reminders', () => {
       rrule: 'FREQ=DAILY',
     }))
 
-    expect(id.startsWith('local_')).toBe(false)
     expect(sent).toHaveLength(1)
     const row = dbRow(id)
     expect(row.triggered_at).toBeNull()
@@ -156,7 +153,7 @@ describe('delivery', () => {
     const id = await registerReminder(base({ time: Date.now() - MINUTE }))
     subscribeUser('bob', id)
 
-    // local reminder already fired for alice alone before bob subscribed
+    // already fired for alice alone before bob subscribed
     expect(sent).toEqual([ { userId: 'alice' } ])
   })
 })
@@ -180,14 +177,32 @@ describe('subscriptions', () => {
     expect(getReminder(id)).toBeNull()
   })
 
-  it('deletes in-memory reminders when the last subscriber leaves', async () => {
-    const id = await registerReminder(base({ time: Date.now() + 10_000 }))
+  it('cancels the pending timer when the last subscriber leaves', async () => {
+    const id = await registerReminder(base({ time: Date.now() + 20 }))
 
     expect(unsubscribeUser('alice', id)).toEqual({ unsubscribed: true, deleted: true })
     expect(getReminder(id)).toBeNull()
+    await sleep(60)
+    expect(sent).toHaveLength(0)
   })
 
-  it('lists active reminders for a user, in-memory ones included, sorted by time', async () => {
+  it('pings users who subscribe after the timer was armed', async () => {
+    const id = await registerReminder(base({ time: Date.now() + 20 }))
+    subscribeUser('bob', id)
+
+    await sleep(60)
+    expect(sent).toEqual([ { channelId: 'chan', allowedUsers: [ 'alice', 'bob' ] } ])
+  })
+
+  it('does not fire twice when the due check runs while a timer is armed', async () => {
+    await registerReminder(base({ time: Date.now() + 20 }))
+    await checkDueReminders()
+
+    await sleep(60)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('lists active reminders for a user sorted by time', async () => {
     const later = await registerReminder(base({ user_id: 'lister', time: Date.now() + 2 * HOUR }))
     const sooner = await registerReminder(base({ user_id: 'lister', time: Date.now() + 10_000 }))
 

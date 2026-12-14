@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { translateGermanTimeWithMap } from './translate-de'
+import { translateGermanTimeWithMap } from '../../src/lib/translate-de'
 
 describe('translateGermanTimeWithMap', () => {
   it('tracks character positions and allows reversing positions after translation', () => {

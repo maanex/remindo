@@ -1,11 +1,11 @@
 import { button, container, row, section, text } from "cordo/components"
 import { defineCordoCommand, defineCordoRoute } from "cordo/core"
 import { goto, run } from "cordo/functions"
-import { formatReminderTimestamp } from "../../lib/format-timestamp"
-import { formatRecurrence } from "../../lib/recurrence"
+import { formatReminderTimestamp } from "../../services/reminders/timestamp"
+import { formatRecurrence } from "../../services/reminders/recurrence"
 import { truncateString } from "../../lib/text"
 import { getReminderJumpUrl, getRemindersForUser } from "../../services/reminders"
-import { formatReminderTitle } from "../../lib/reminder-ui"
+import { formatReminderTitle } from "../../services/reminders/ui"
 
 const route = defineCordoRoute(async i => {
   const reminders = getRemindersForUser(i.user.id)

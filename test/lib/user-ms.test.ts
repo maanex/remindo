@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { userMs } from './user-ms'
+import { userMs } from '../../src/lib/user-ms'
 
 describe('userMs', () => {
   const reference = new Date('2026-10-14T12:00:00Z')

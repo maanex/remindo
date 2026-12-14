@@ -1,6 +1,6 @@
 import { modal, text } from "cordo/components"
 import { defineCordoRoute } from "cordo/core"
-import { buildIcalUrl } from "../../lib/ical"
+import { buildIcalUrl } from "../../services/reminders/ical"
 import { getDiscordClient } from "../../services/reminders"
 
 export default defineCordoRoute(async i => {

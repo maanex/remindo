@@ -1,8 +1,8 @@
 import { button, section, selectString, text } from 'cordo/components'
 import { goto } from 'cordo/functions'
-import { ms } from './ms'
-import { renderCordoComponents } from './cordo'
-import type { ReminderData } from '../services/reminders'
+import { ms } from '../../lib/ms'
+import { renderCordoComponents } from '../../lib/cordo'
+import type { ReminderData } from './index'
 
 const SNOOZE_OPTIONS = [
   { label: '10 minutes', value: ms('10m').toString() },

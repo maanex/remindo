@@ -7,8 +7,8 @@ import {
   parseDumpContent,
   importRemindersToSqlite,
   type DumpReminder,
-} from './import-dump'
-import type { Reminder, ReminderSub } from '../src/db/schema'
+} from '../../scripts/import-dump'
+import type { Reminder, ReminderSub } from '../../src/db/schema'
 
 describe('scripts/import-dump', () => {
   describe('parseIsoToEpochMs', () => {

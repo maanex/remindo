@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { buildIcalendar, verifyIcalToken, type IcalScope } from '../lib/ical'
+import { buildIcalendar, verifyIcalToken, type IcalScope } from '../services/reminders/ical'
 import { getReminderJumpUrl, getRemindersByScope } from '../services/reminders'
 
 export const app = new Hono()

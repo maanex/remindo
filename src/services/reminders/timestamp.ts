@@ -1,5 +1,5 @@
-import { ms } from "./ms"
-import { DEFAULT_TIMEZONE } from "../constants"
+import { ms } from "../../lib/ms"
+import { DEFAULT_TIMEZONE } from "../../constants"
 
 /**
  * Formats a reminder timestamp for Discord based on its proximity:

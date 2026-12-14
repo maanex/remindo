@@ -1,7 +1,7 @@
 import { enforcePrivateResponse, text } from "cordo/components"
 import { defineCordoCommand, defineCordoRoute } from "cordo/core"
 import { ackAndFetchReply } from "../../lib/cordo"
-import { createReminder } from "../../lib/create-reminder"
+import { createReminder } from "../../services/reminders/create"
 
 const route = defineCordoRoute(async i => {
   if (i.source !== 'command') return

@@ -2,7 +2,7 @@ import { enforcePrivateResponse, modal, text, textInput } from "cordo/components
 import { defineCordoRoute } from "cordo/core"
 import { goto } from "cordo/functions"
 import { getReminder, registerReminder, type ReminderData } from "../../../services/reminders"
-import { buildReminderComponents } from "../../../lib/reminder-ui"
+import { buildReminderComponents } from "../../../services/reminders/ui"
 import { resolveTimeRules } from "../../../lib/resolve-time"
 import { ms } from "../../../lib/ms"
 

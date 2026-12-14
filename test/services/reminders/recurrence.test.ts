@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { formatRecurrence } from './recurrence'
+import { formatRecurrence } from '../../../src/services/reminders/recurrence'
 
 describe('formatRecurrence', () => {
   it('converts daily rule to "daily"', () => {

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { sign, verify } from 'hono/jwt'
-import { getMetadata, setMetadata } from '../db'
+import { getMetadata, setMetadata } from '../../db'
 
 export type IcalEvent = {
   uid: string

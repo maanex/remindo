@@ -1,7 +1,7 @@
 import { button, section, text, type CordoComponent } from "cordo/components"
 import { goto } from "cordo/functions"
-import { resolveTimeRules } from "./resolve-time"
-import { registerReminder } from "../services/reminders"
+import { resolveTimeRules } from "../../lib/resolve-time"
+import { registerReminder } from "./index"
 
 /**
  * The +1 button carries all reminder ids in its custom_id, which Discord caps at 100 chars.

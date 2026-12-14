@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { formatReminderTimestamp } from './format-timestamp'
+import { formatReminderTimestamp } from '../../../src/services/reminders/timestamp'
 
 describe('formatReminderTimestamp', () => {
   const baseNow = new Date('2026-10-14T10:00:00Z').getTime()
