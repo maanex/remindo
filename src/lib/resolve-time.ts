@@ -8,7 +8,11 @@ export type ResolvedTimeEntry = {
   rrule: string | null
   sourceText: string
   labelStart: number
+  /** Time expressions found in the input, as [start, end) offsets into the trimmed full input */
+  spans: TimeSpan[]
 }
+
+export type TimeSpan = { start: number, end: number }
 
 export type ResolveTimeOptions = {
   referenceDate?: Date
@@ -159,6 +163,17 @@ function resolveAllDayOccurrence(
   }
 }
 
+function mapSpans(
+  spans: Array<{ start: number, end: number }>,
+  translation: TranslatedGermanTimeResult | null,
+  offset: number,
+): TimeSpan[] {
+  return spans.map(s => ({
+    start: offset + (translation ? translation.reverseIndex(s.start) : s.start),
+    end: offset + (translation ? translation.reverseIndex(s.end) : s.end),
+  }))
+}
+
 /**
  * Resolves a natural language time string into one or more scheduled timestamps and recurrence rules.
  *
@@ -179,14 +194,19 @@ export async function resolveTimeRules(
   const trimmed = input.trim()
   if (!trimmed) return []
 
-  const parts = trimmed
-    .split(/\s+(?:and|und)\s+/i)
-    .map(s => s.trim())
-    .filter(Boolean)
+  // split on "and"/"und", remembering where each part starts so labelStart can be reported relative to the full input
+  const parts: Array<{ part: string, offset: number }> = []
+  let partStart = 0
+  for (const sep of [ ...trimmed.matchAll(/\s+(?:and|und)\s+/gi), null ]) {
+    const end = sep ? sep.index : trimmed.length
+    const part = trimmed.slice(partStart, end).trim()
+    if (part) parts.push({ part, offset: partStart })
+    if (sep) partStart = sep.index + sep[0].length
+  }
 
   const results: ResolvedTimeEntry[] = []
 
-  for (const part of parts) {
+  for (const { part, offset } of parts) {
     if (results.length >= maxItems) break
 
     // 1. Try simple relative duration parsing via /lib/ms.ts first
@@ -196,7 +216,8 @@ export async function resolveTimeRules(
         time: reference.getTime() + simpleMs,
         rrule: null,
         sourceText: part,
-        labelStart: -1
+        labelStart: -1,
+        spans: [ { start: offset, end: offset + part.length } ]
       })
       continue
     }
@@ -276,15 +297,17 @@ export async function resolveTimeRules(
           occurrenceTime = new Date(firstOcc.start).getTime()
         }
 
-        const labelStart = parsed.spans.length > 0
-          ? Math.max(...parsed.spans.map(s => translation ? translation.reverseIndex(s.end) : s.end))
+        const spans = mapSpans(parsed.spans, translation, offset)
+        const labelStart = spans.length > 0
+          ? Math.max(...spans.map(s => s.end))
           : -1
 
         results.push({
           time: occurrenceTime,
           rrule: rruleString,
           sourceText: part,
-          labelStart
+          labelStart,
+          spans
         })
         continue
       }
@@ -295,15 +318,17 @@ export async function resolveTimeRules(
           const rule = rrulestr(rruleString)
           const next = rule.after(reference)
           if (next) {
-            const labelStart = parsed.spans.length > 0
-              ? Math.max(...parsed.spans.map(s => translation ? translation.reverseIndex(s.end) : s.end))
+            const spans = mapSpans(parsed.spans, translation, offset)
+            const labelStart = spans.length > 0
+              ? Math.max(...spans.map(s => s.end))
               : -1
 
             results.push({
               time: next.getTime(),
               rrule: rruleString,
               sourceText: part,
-              labelStart
+              labelStart,
+              spans
             })
             continue
           }

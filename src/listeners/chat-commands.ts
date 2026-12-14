@@ -1,5 +1,6 @@
 import { MessageFlags, type Message } from 'discord.js'
-import { resolveTimeRules } from '../lib/resolve-time'
+import { resolveTimeRules, type TimeSpan } from '../lib/resolve-time'
+import { userMs } from '../lib/user-ms'
 import { createReminder } from '../lib/create-reminder'
 import { renderCordoComponents } from '../lib/cordo'
 import { truncateString } from '../lib/text'
@@ -21,7 +22,8 @@ export async function splitTimeAndTitle(input: string): Promise<ParsedChatRemind
     }
   }
 
-  const parts = input.trim().split(' ')
+  input = input.trim()
+  const parts = input.split(/\s+/)
 
   if (parts.length === 1) {
     return {
@@ -29,21 +31,55 @@ export async function splitTimeAndTitle(input: string): Promise<ParsedChatRemind
     }
   }
 
-  if (/^(\d+)([a-zA-Z]+)+$/.test(parts[0]!) && !/^(\d+)([a-zA-Z]+)+$/.test(parts[1] ?? '') && !input.toLowerCase().includes(' and ') && !input.toLowerCase().includes(' und ')) {
-    return {
-      when: parts[0]!,
-      title: parts.slice(1).join(' ').trim() || undefined
-    }
+  const durationPrefix = DURATION_PREFIX.exec(input)?.[0]
+  if (durationPrefix) {
+    const rest = input.slice(durationPrefix.length)
+    if (!/^\s*(?:and|und)\b/i.test(rest) && (userMs(durationPrefix) ?? 0) > 0)
+      return withTitle(durationPrefix, rest)
   }
 
   const outer = await resolveTimeRules(input, { maxItems: 10 })
-  const largestI = Math.max(...outer.map(e => e.labelStart), parts[0]!.length)
-  return largestI <= 0 ? {
-    when: input.trim()
-  } : {
-    when: input.slice(0, largestI).trim(),
-    title: input.slice(largestI).trim() || undefined
+  let cut = Math.max(leadingSpansEnd(input, outer.flatMap(e => e.spans)), parts[0]!.length)
+  // never cut inside a word: "9am test" must not become "9" + "am test"
+  const wordEnd = input.slice(cut).search(/\s/)
+  cut = wordEnd === -1 ? input.length : cut + wordEnd
+
+  return withTitle(input.slice(0, cut), input.slice(cut))
+}
+
+const DURATION_UNIT = '(?:years?|yrs?|yr|jahre?|j|y|months?|monate?|mo|weeks?|wochen?|w|days?|tage?|t|d|hours?|hrs?|hr|h|stunden?|minutes?|minuten|mins?|m|seconds?|secs?|sec|s|sekunden?)'
+const DURATION = `\\d+(?:[.,]\\d+)?\\s*${DURATION_UNIT}(?!\\p{L})`
+/** Leading relative durations, e.g. "5m", "1h 30m", "1h and 30m", "in 1,5 hours", "5 minuten" */
+const DURATION_PREFIX = new RegExp(`^(?:in\\s+)?${DURATION}(?:\\s*(?:(?:,|and|und)\\s*)?${DURATION})*`, 'iu')
+
+/** Words allowed between two time spans without ending the time part, e.g. "at 15 and at 20" */
+const SPAN_GAP = /^[\s,]*(?:(?:and|und|at|um|on|am|the|in|by|bis|ab)\b[\s,]*)*$/i
+
+/**
+ * The time comes first in a chat reminder, so only spans chained from the start of the
+ * input count; anything after the first gap of regular words is title, even if it
+ * contains time words ("16.12 check notes von heute" must not cut after "heute").
+ * Falls back to the end of the last span when no span is reachable from the start.
+ */
+function leadingSpansEnd(input: string, spans: TimeSpan[]): number {
+  if (!spans.length)
+    return -1
+  let end = 0
+  for (const span of spans.toSorted((a, b) => a.start - b.start)) {
+    if (span.start > end && !SPAN_GAP.test(input.slice(end, span.start)))
+      break
+    end = Math.max(end, span.end)
   }
+  return end > 0
+    ? end
+    : Math.max(...spans.map(s => s.end))
+}
+
+function withTitle(when: string, title: string): ParsedChatReminder {
+  title = title.replace(/^[\s,;:\-–]+/, '').trim()
+  return title
+    ? { when: when.trim(), title }
+    : { when: when.trim() }
 }
 
 async function react(message: Message, emoji = '❌'): Promise<void> {
