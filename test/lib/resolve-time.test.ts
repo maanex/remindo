@@ -561,6 +561,12 @@ describe('splitTimeAndTitle', () => {
 
   describe('duration prefix', () => {
     runCases([
+      // multiword durations without a title must stay whole (used to split into "10" + "minutes")
+      { input: '10 minutes', expected: { when: '10 minutes' } },
+      { input: 'in 2 hours', expected: { when: 'in 2 hours' } },
+      { input: '5 minuten', expected: { when: '5 minuten' } },
+      { input: 'in 1,5 hours', expected: { when: 'in 1,5 hours' } },
+      { input: '1 h 20 m', expected: { when: '1 h 20 m' } },
       { input: '5m buy milk', expected: { when: '5m', title: 'buy milk' } },
       { input: '2h take out trash', expected: { when: '2h', title: 'take out trash' } },
       { input: '5M Buy', expected: { when: '5M', title: 'Buy' } },
