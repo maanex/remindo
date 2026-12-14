@@ -60,6 +60,14 @@ describe('resolveTimeRules', () => {
     }
   })
 
+  it('treats "and" between durations as separate reminders', async () => {
+    const results = await resolveTimeRules('1h and 30m', { referenceDate: fixedReference })
+
+    expect(results).toHaveLength(2)
+    expectTimeClose(results[0]!.time, '2026-10-14T13:00:00.000Z')
+    expectTimeClose(results[1]!.time, '2026-10-14T12:30:00.000Z')
+  })
+
   describe('Short reminder inputs with content text', () => {
     it('keeps five hours when reminder content follows the duration', async () => {
       const results = await resolveTimeRules('5h example text', {

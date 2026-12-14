@@ -15,8 +15,8 @@ const UNITS: Record<string, DurationUnit> = {
 export const DURATION_UNIT_PATTERN = `(?:${Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|')})`
 
 const TOKEN = /([+-]?\d+(?:[.,]\d+)?)\s*(\p{L}+)/gu
-/** What may sit between duration tokens: whitespace, commas, "and"/"und" */
-const SEPARATORS = /^(?:\s|,|\band\b|\bund\b)*$/i
+/** What may sit between duration tokens. Not "and"/"und": those separate multiple reminders, see resolveTimeRules */
+const SEPARATORS = /^[\s,]*$/
 
 function unitOf(str: string): DurationUnit | undefined {
 	return UNITS[str] ?? UNITS[str.toLowerCase()]

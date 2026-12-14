@@ -73,8 +73,6 @@ describe('userMs', () => {
     { input: '0m', expectedMs: 0 },
     { input: '-5m', expectedMs: -5 * minute },
     { input: '5H', expectedMs: 5 * hour },
-    { input: '1h and 30m', expectedMs: hour + 30 * minute },
-    { input: '1h und 30m', expectedMs: hour + 30 * minute },
     { input: '1h, 30m', expectedMs: hour + 30 * minute },
   ]
 
@@ -84,7 +82,7 @@ describe('userMs', () => {
     })
   }
 
-  const rejected = [ '', 'not-a-duration', '5h example text', '1h30m thing', '5x', '5 mangos', 'tomorrow', '1h or 30m' ]
+  const rejected = [ '', 'not-a-duration', '5h example text', '1h30m thing', '5x', '5 mangos', 'tomorrow', '1h or 30m', '1h and 30m', '1h und 30m' ]
   for (const input of rejected) {
     it(`rejects "${input}"`, () => {
       expect(userMs(input, reference)).toBeUndefined()

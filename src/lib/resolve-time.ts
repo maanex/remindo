@@ -21,8 +21,8 @@ export type ResolveTimeOptions = {
 
 
 const DURATION = `\\d+(?:[.,]\\d+)?\\s*${DURATION_UNIT_PATTERN}(?!\\p{L})`
-/** Leading relative durations, e.g. "5m", "1h 30m", "1h and 30m", "in 1,5 hours", "5 minuten" */
-const DURATION_PREFIX = new RegExp(`^(?:in\\s+)?${DURATION}(?:\\s*(?:(?:,|and|und)\\s*)?${DURATION})*`, 'iu')
+/** Leading relative durations, e.g. "5m", "1h 30m", "1h, 30m", "in 1,5 hours", "5 minuten" */
+const DURATION_PREFIX = new RegExp(`^(?:in\\s+)?${DURATION}(?:\\s*,?\\s*${DURATION})*`, 'iu')
 
 /**
  * Relative duration at the start of `text`, e.g. "5h" in "5h example text". The whole text may also be

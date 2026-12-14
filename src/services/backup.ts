@@ -9,7 +9,6 @@ const DEFAULT_INTERVAL_HOURS = 24
 
 const CHECK_INTERVAL_MS = 15 * 60 * 1000
 
-let checkInterval: ReturnType<typeof setInterval> | null = null
 let isBackingUp = false
 
 /**
@@ -158,12 +157,5 @@ export function initBackup(): void {
   const check = () => backupIfDue()
     .catch(err => console.error('[Backup] Backup check failed:', err))
   check()
-  checkInterval ??= setInterval(check, CHECK_INTERVAL_MS)
-}
-
-export function stopBackup(): void {
-  if (checkInterval) {
-    clearInterval(checkInterval)
-    checkInterval = null
-  }
+  setInterval(check, CHECK_INTERVAL_MS)
 }
