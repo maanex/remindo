@@ -1,13 +1,12 @@
 import { parse } from 'gpu-time'
-import { rrulestr } from 'rrule'
-import { translateGermanTime, translateGermanTimeWithMap, type TranslatedGermanTimeResult } from './translate-de'
-import { userMs } from './user-ms'
+import { translateGermanTimeWithMap, type TranslatedGermanTimeResult } from './translate-de'
+import { DURATION_UNIT_PATTERN, userMs } from './user-ms'
+import { DEFAULT_TIMEZONE } from '../constants'
 
 export type ResolvedTimeEntry = {
   time: number
   rrule: string | null
   sourceText: string
-  labelStart: number
   /** Time expressions found in the input, as [start, end) offsets into the trimmed full input */
   spans: TimeSpan[]
 }
@@ -20,7 +19,23 @@ export type ResolveTimeOptions = {
   maxItems?: number
 }
 
-export const DEFAULT_TIMEZONE = 'Europe/Berlin'
+
+const DURATION = `\\d+(?:[.,]\\d+)?\\s*${DURATION_UNIT_PATTERN}(?!\\p{L})`
+/** Leading relative durations, e.g. "5m", "1h 30m", "1h and 30m", "in 1,5 hours", "5 minuten" */
+const DURATION_PREFIX = new RegExp(`^(?:in\\s+)?${DURATION}(?:\\s*(?:(?:,|and|und)\\s*)?${DURATION})*`, 'iu')
+
+/**
+ * Relative duration at the start of `text`, e.g. "5h" in "5h example text". The whole text may also be
+ * a userMs keyword such as "surprise me".
+ */
+function leadingDuration(text: string, reference: Date): { text: string, ms: number } | null {
+  const whole = userMs(text, reference)
+  if (whole !== undefined && whole > 0)
+    return { text, ms: whole }
+  const prefix = DURATION_PREFIX.exec(text)?.[0]
+  const ms = prefix ? userMs(prefix, reference) : undefined
+  return prefix && ms !== undefined && ms > 0 ? { text: prefix, ms } : null
+}
 
 function setTimeInZone(
   isoDateOrYMD: string,
@@ -35,37 +50,28 @@ function setTimeInZone(
   const m = Number(splitted[1])
   const d = Number(splitted[2])
   const guess = new Date(Date.UTC(y, m - 1, d, hour, minute, second))
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  })
-  const parts: Record<string, string> = {}
-  for (const p of fmt.formatToParts(guess)) {
-    parts[p.type] = p.value
-  }
-  const guessLocalHour = parseInt(parts['hour'] ?? '0', 10)
-  const guessLocalDay = parseInt(parts['day'] ?? '1', 10)
-  const diffHours = (guessLocalDay - d) * 24 + (guessLocalHour - hour)
+  const local = getLocalParts(guess, timeZone)
+  const diffHours = (local.day - d) * 24 + (local.hour - hour)
   return new Date(guess.getTime() - diffHours * 60 * 60 * 1000)
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
 function getLocalParts(date: Date, timeZone = DEFAULT_TIMEZONE) {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  })
+  let fmt = formatters.get(timeZone)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    formatters.set(timeZone, fmt)
+  }
   const p: Record<string, string> = {}
   for (const part of fmt.formatToParts(date)) {
     p[part.type] = part.value
@@ -174,14 +180,50 @@ function mapSpans(
   }))
 }
 
+type GpuParseResult = Awaited<ReturnType<typeof parse>>
+type ParsedPart = { parsed: GpuParseResult, translation: TranslatedGermanTimeResult | null }
+
+function hasOccurrences(parsed: GpuParseResult | null | undefined): parsed is GpuParseResult {
+  return Boolean(parsed?.occurrences?.length)
+}
+
+/**
+ * Runs gpu-time on one input part: the raw text, then the German->English translation (preferred
+ * when it yields anything), then shrinking word prefixes in case trailing title text confused the parser.
+ */
+async function parseWithGpuTime(part: string, reference: Date, timeZone: string): Promise<ParsedPart | null> {
+  const run = (text: string) => parse(text, { reference: reference.toISOString(), timeZone })
+
+  const translated = translateGermanTimeWithMap(part)
+  if (translated.changes.length > 0) {
+    const parsed = await run(translated.text)
+    if (hasOccurrences(parsed))
+      return { parsed, translation: translated }
+  }
+
+  const raw = await run(part)
+  if (hasOccurrences(raw))
+    return { parsed: raw, translation: null }
+
+  const words = part.split(/\s+/)
+  for (let len = words.length - 1; len >= 1; len--) {
+    const prefix = words.slice(0, len).join(' ')
+    const prefixTrans = translateGermanTimeWithMap(prefix)
+    const translation = prefixTrans.changes.length > 0 ? prefixTrans : null
+    const parsed = await run(translation ? prefixTrans.text : prefix)
+    if (hasOccurrences(parsed))
+      return { parsed, translation }
+  }
+
+  return null
+}
+
 /**
  * Resolves a natural language time string into one or more scheduled timestamps and recurrence rules.
- *
- * Sequence:
- * 1. Checks simple relative durations with `ms` (e.g. "10m", "in 5 minutes").
- * 2. If unresolved, runs neural schedule parser (`gpu-time`) using Berlin timezone (supporting DST switches).
- * 3. If GPU check yields 0 matches, applies DE -> EN dictionary translation and retries `gpu-time`.
- * 4. Extracts the occurrence timestamp (with timezone & DST offset) and any recurrence rule.
+ * The input is split on "and"/"und" and each part is resolved on its own:
+ * 1. Plain relative durations via `userMs` (e.g. "10m", "in 5 minutes").
+ * 2. Otherwise the gpu-time parser in the given timezone (DST aware), see `parseWithGpuTime`.
+ * 3. All-day results are moved to a sensible clock time, see `resolveAllDayOccurrence`.
  */
 export async function resolveTimeRules(
   input: string,
@@ -194,7 +236,7 @@ export async function resolveTimeRules(
   const trimmed = input.trim()
   if (!trimmed) return []
 
-  // split on "and"/"und", remembering where each part starts so labelStart can be reported relative to the full input
+  // split on "and"/"und", remembering where each part starts so spans can be reported relative to the full input
   const parts: Array<{ part: string, offset: number }> = []
   let partStart = 0
   for (const sep of [ ...trimmed.matchAll(/\s+(?:and|und)\s+/gi), null ]) {
@@ -209,137 +251,126 @@ export async function resolveTimeRules(
   for (const { part, offset } of parts) {
     if (results.length >= maxItems) break
 
-    // 1. Try simple relative duration parsing via /lib/ms.ts first
-    const simpleMs = userMs(part, reference)
-    if (typeof simpleMs === 'number' && !isNaN(simpleMs) && simpleMs > 0) {
+    const duration = leadingDuration(part, reference)
+    if (duration) {
       results.push({
-        time: reference.getTime() + simpleMs,
+        time: reference.getTime() + duration.ms,
         rrule: null,
         sourceText: part,
-        labelStart: -1,
-        spans: [ { start: offset, end: offset + part.length } ]
+        spans: [ { start: offset, end: offset + duration.text.length } ],
       })
       continue
     }
 
-    // 2. Fall back to neural parser (gpu-time) if ms does not resolve
     try {
-      let translation: TranslatedGermanTimeResult | null = null
-      let parsed = await parse(part, {
-        reference: reference.toISOString(),
-        timeZone,
-      })
+      const result = await parseWithGpuTime(part, reference, timeZone)
+      if (!result) continue
+      const { parsed, translation } = result
 
-      // 3. If German words, times (e.g. 20uhr), or dates (e.g. 7.5.) exist, parse translated text
-      const transResult = translateGermanTimeWithMap(part)
-      if (transResult.changes.length > 0) {
-        const transParsed = await parse(transResult.text, {
-          reference: reference.toISOString(),
-          timeZone,
-        })
-        if (transParsed && transParsed.occurrences && transParsed.occurrences.length > 0) {
-          parsed = transParsed
-          translation = transResult
-        }
-      }
+      const firstOcc = parsed.occurrences[0]!
+      let rrule = parsed.rrules?.[0] || null
+      // gpu-time's occurrence start respects the timezone and DST transitions
+      let time = new Date(firstOcc.start).getTime()
 
-      // 4. If full query produced no matches, retry prefixes (in case trailing reminder title text confused gpu-time)
-      if (!parsed || !parsed.occurrences || parsed.occurrences.length === 0) {
-        const words = part.trim().split(/\s+/)
-        for (let len = words.length - 1; len >= 1; len--) {
-          const prefix = words.slice(0, len).join(' ')
-          const prefixTrans = translateGermanTimeWithMap(prefix)
-          const targetText = prefixTrans.changes.length > 0 ? prefixTrans.text : prefix
-          const prefixParsed = await parse(targetText, {
-            reference: reference.toISOString(),
-            timeZone,
-          })
-          if (prefixParsed && prefixParsed.occurrences && prefixParsed.occurrences.length > 0) {
-            parsed = prefixParsed
-            translation = prefixTrans.changes.length > 0 ? prefixTrans : null
-            break
-          }
-        }
-      }
-
-      if (!parsed || !parsed.occurrences || parsed.occurrences.length === 0) {
-        continue
-      }
-
-      const firstOcc = parsed.occurrences[0]
-      let rruleString = (parsed.rrules && parsed.rrules.length > 0 && parsed.rrules[0])
-        ? parsed.rrules[0]
-        : null
-
-      // Use gpu-time's occurrence start which respects timeZone and automatic DST transitions
-      if (firstOcc) {
-        let occurrenceTime: number
-
-        if (firstOcc.allDay) {
-          const resolved = resolveAllDayOccurrence(
-            parsed.occurrences,
-            Boolean(rruleString),
-            reference,
-            timeZone,
+      if (firstOcc.allDay) {
+        const resolved = resolveAllDayOccurrence(parsed.occurrences, Boolean(rrule), reference, timeZone)
+        time = resolved.targetDate.getTime()
+        if (rrule) {
+          const m = String(resolved.localMonth).padStart(2, '0')
+          const d = String(resolved.localDay).padStart(2, '0')
+          rrule = rrule.replace(
+            /DTSTART(?:;[^\n\r:]+)?:[^\n\r]+/,
+            `DTSTART;TZID=${timeZone}:${resolved.localYear}${m}${d}T090000`,
           )
-          occurrenceTime = resolved.targetDate.getTime()
-          if (rruleString) {
-            const y = resolved.localYear
-            const m = String(resolved.localMonth).padStart(2, '0')
-            const d = String(resolved.localDay).padStart(2, '0')
-            const dateDigits = `${y}${m}${d}`
-            rruleString = rruleString.replace(
-              /DTSTART(?:;[^\n\r:]+)?:[^\n\r]+/,
-              `DTSTART;TZID=${timeZone}:${dateDigits}T090000`,
-            )
-          }
-        } else {
-          occurrenceTime = new Date(firstOcc.start).getTime()
-        }
-
-        const spans = mapSpans(parsed.spans, translation, offset)
-        const labelStart = spans.length > 0
-          ? Math.max(...spans.map(s => s.end))
-          : -1
-
-        results.push({
-          time: occurrenceTime,
-          rrule: rruleString,
-          sourceText: part,
-          labelStart,
-          spans
-        })
-        continue
-      }
-
-      // Fallback to rrulestr only if occurrence was not directly produced
-      if (rruleString) {
-        try {
-          const rule = rrulestr(rruleString)
-          const next = rule.after(reference)
-          if (next) {
-            const spans = mapSpans(parsed.spans, translation, offset)
-            const labelStart = spans.length > 0
-              ? Math.max(...spans.map(s => s.end))
-              : -1
-
-            results.push({
-              time: next.getTime(),
-              rrule: rruleString,
-              sourceText: part,
-              labelStart,
-              spans
-            })
-            continue
-          }
-        } catch (ex) {
-          console.error('Failed to parse rrule with rrule package:', ex)
         }
       }
+
+      results.push({
+        time,
+        rrule,
+        sourceText: part,
+        spans: mapSpans(parsed.spans, translation, offset),
+      })
     } catch (err) {
       console.error(`Failed parsing time input: "${part}":`, err)
     }
   }
 
   return results
+}
+
+// ---- splitting "<time> <title>" input ----
+
+export type TimeAndTitle = {
+  when: string
+  title?: string
+}
+
+/**
+ * Splits "<time> <title>" input (as typed after !rm) into the time expression and the title.
+ * An explicit ";" always wins: "in 2 hours; call mom".
+ */
+export async function splitTimeAndTitle(input: string): Promise<TimeAndTitle> {
+  if (input.includes(';')) {
+    const [ when, ...titleParts ] = input.split(';')
+    return {
+      when: when!.trim(),
+      title: titleParts.join(';').trim() || undefined
+    }
+  }
+
+  input = input.trim()
+  const parts = input.split(/\s+/)
+
+  if (parts.length === 1) {
+    return {
+      when: parts[0]!
+    }
+  }
+
+  const duration = leadingDuration(input, new Date())
+  if (duration) {
+    const rest = input.slice(duration.text.length)
+    if (!/^\s*(?:and|und)\b/i.test(rest))
+      return withTitle(duration.text, rest)
+  }
+
+  const outer = await resolveTimeRules(input, { maxItems: 10 })
+  let cut = Math.max(leadingSpansEnd(input, outer.flatMap(e => e.spans)), parts[0]!.length)
+  // never cut inside a word: "9am test" must not become "9" + "am test"
+  const wordEnd = input.slice(cut).search(/\s/)
+  cut = wordEnd === -1 ? input.length : cut + wordEnd
+
+  return withTitle(input.slice(0, cut), input.slice(cut))
+}
+
+
+/** Words allowed between two time spans without ending the time part, e.g. "at 15 and at 20" */
+const SPAN_GAP = /^[\s,]*(?:(?:and|und|at|um|on|am|the|in|by|bis|ab)\b[\s,]*)*$/i
+
+/**
+ * The time comes first in a chat reminder, so only spans chained from the start of the
+ * input count; anything after the first gap of regular words is title, even if it
+ * contains time words ("16.12 check notes von heute" must not cut after "heute").
+ * Falls back to the end of the last span when no span is reachable from the start.
+ */
+function leadingSpansEnd(input: string, spans: TimeSpan[]): number {
+  if (!spans.length)
+    return -1
+  let end = 0
+  for (const span of spans.toSorted((a, b) => a.start - b.start)) {
+    if (span.start > end && !SPAN_GAP.test(input.slice(end, span.start)))
+      break
+    end = Math.max(end, span.end)
+  }
+  return end > 0
+    ? end
+    : Math.max(...spans.map(s => s.end))
+}
+
+function withTitle(when: string, title: string): TimeAndTitle {
+  title = title.replace(/^[\s,;:\-–]+/, '').trim()
+  return title
+    ? { when: when.trim(), title }
+    : { when: when.trim() }
 }

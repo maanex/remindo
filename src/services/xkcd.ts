@@ -1,5 +1,6 @@
 import { db, type XkcdComic } from '../db'
 import { truncateString } from '../lib/text'
+import { USER_AGENT } from '../constants'
 
 export interface XkcdApiResponse {
   month: string
@@ -71,7 +72,7 @@ export async function fetchXkcdFromApi(num?: number, timeoutMs = 8_000): Promise
   try {
     const res = await fetch(url, {
       headers: {
-        'User-Agent': 'CluelessBot/1.0 (https://github.com/cluelessbot)',
+        'User-Agent': USER_AGENT,
       },
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -239,7 +240,7 @@ export async function searchExplainXkcd(query: string, limit = 5, timeoutMs = 25
 
     const res = await fetch(url.toString(), {
       headers: {
-        'User-Agent': 'CluelessBot/1.0 (https://github.com/cluelessbot)',
+        'User-Agent': USER_AGENT,
       },
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -310,7 +311,7 @@ export async function fetchExplainXkcdDetails(num: number, title?: string, timeo
 
     const res = await fetch(url.toString(), {
       headers: {
-        'User-Agent': 'CluelessBot/1.0 (https://github.com/cluelessbot)',
+        'User-Agent': USER_AGENT,
       },
       signal: AbortSignal.timeout(timeoutMs),
     })

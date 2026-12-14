@@ -2,7 +2,8 @@
 import readline from 'readline'
 import { parse } from 'gpu-time'
 import { translateGermanTime } from '../src/lib/translate-de'
-import { resolveTimeRules, DEFAULT_TIMEZONE } from '../src/lib/resolve-time'
+import { resolveTimeRules, splitTimeAndTitle } from '../src/lib/resolve-time'
+import { DEFAULT_TIMEZONE } from '../src/constants'
 
 const TIMEZONE = process.env.TZ || DEFAULT_TIMEZONE
 const REFERENCE = new Date()
@@ -162,12 +163,11 @@ async function triggerParse() {
     }
   })()
 
-  // 2. Run splitTimeAndTitle (dynamically imported for resilience)
-  let splitResult: any = null
+  // 2. Run splitTimeAndTitle
+  let splitResult: Awaited<ReturnType<typeof splitTimeAndTitle>> | null = null
   let splitError: string | null = null
   try {
-    const chatCommandsMod = await import('../src/listeners/chat-commands')
-    splitResult = await chatCommandsMod.splitTimeAndTitle(query)
+    splitResult = await splitTimeAndTitle(query)
   } catch (err: any) {
     splitError = err?.message || String(err)
   }

@@ -1,4 +1,4 @@
-import { ChannelType, PermissionFlagsBits, type Client, type VoiceChannel } from 'discord.js'
+import { ChannelType, PermissionFlagsBits, type Client, type GuildMember, type VoiceChannel } from 'discord.js'
 import { db, type TemporaryChannel } from '../db'
 
 const DELETION_GRACE_PERIOD_MS = 10_000 // 10 seconds
@@ -96,7 +96,7 @@ export function generateChannelName(): string {
 export async function createTemporaryVoiceChannel(params: {
   guild: VoiceChannel['guild']
   categoryId: string
-  member: NonNullable<VoiceChannel['members']['first']>
+  member: GuildMember
 }): Promise<VoiceChannel> {
   const { guild, categoryId, member } = params
   const botId = guild.client.user?.id ?? guild.members.me?.id

@@ -4,10 +4,11 @@ import { goto, run } from "cordo/functions"
 import { formatReminderTimestamp } from "../../lib/format-timestamp"
 import { formatRecurrence } from "../../lib/recurrence"
 import { truncateString } from "../../lib/text"
-import { formatReminderTitle, getReminderJumpUrl, getRemindersForUser } from "../../services/reminders"
+import { getReminderJumpUrl, getRemindersForUser } from "../../services/reminders"
+import { formatReminderTitle } from "../../lib/reminder-ui"
 
 const route = defineCordoRoute(async i => {
-  const reminders = await getRemindersForUser(i.user.id)
+  const reminders = getRemindersForUser(i.user.id)
   const hasReminders = reminders.length > 0
   const isEditing = hasReminders && i.locals.has('edit')
 

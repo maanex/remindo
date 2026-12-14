@@ -1,0 +1,77 @@
+import { button, section, selectString, text } from 'cordo/components'
+import { goto } from 'cordo/functions'
+import { ms } from './ms'
+import { renderCordoComponents } from './cordo'
+import type { ReminderData } from '../services/reminders'
+
+const SNOOZE_OPTIONS = [
+  { label: '10 minutes', value: ms('10m').toString() },
+  { label: '30 minutes', value: ms('30m').toString() },
+  { label: '1 hour', value: ms('1h').toString() },
+  { label: '2 hours', value: ms('2h').toString() },
+  { label: '3 hours', value: ms('3h').toString() },
+  { label: '12 hours', value: ms('12h').toString() },
+  { label: '1 day', value: ms('1d').toString() },
+  { label: '2 days', value: ms('2d').toString() },
+  { label: '5 days', value: ms('5d').toString() },
+  { label: 'Surprise me', value: 'surprise' },
+  { label: 'Custom duration', value: 'custom' },
+]
+
+export function formatReminderTitle(title?: string | null, snoozeCount = 0): string {
+  const baseTitle = title ? title : '*No description*'
+  if (snoozeCount === 1)
+    return `[Snoozed] ${baseTitle}`
+  if (snoozeCount > 1)
+    return `[Snoozed ${snoozeCount}x] ${baseTitle}`
+  return baseTitle
+}
+
+export type ReminderComponentOpts = {
+  snoozeOpen?: boolean
+  snoozeText?: string
+  snoozePlaceholder?: string
+}
+
+/** The message a reminder fires with, plus its snooze states */
+export function buildReminderComponents(data: ReminderData, opts?: ReminderComponentOpts) {
+  const content = formatReminderTitle(data.title, data.snooze_count)
+  const pings = (data.rrule ? '🔄 ' : '')
+    + data.subscribers.map(s => `<@${s}>`).join(' ')
+    + ((data.subscribers.length > 1) ? '\n' : '')
+
+  if (opts?.snoozeOpen) {
+    return [
+      text(pings, content),
+      selectString()
+        .placeholder(opts.snoozePlaceholder ?? 'Select Snooze Delay')
+        .setOptions(SNOOZE_OPTIONS)
+        .onSubmit(goto(`reminders/${data.id}/snooze`))
+    ]
+  }
+  if (opts?.snoozeText) {
+    return [
+      text(pings, content),
+      button()
+        .emoji('💤')
+        .label(opts.snoozeText)
+        .style('secondary')
+        .onClick(goto(`reminders/${data.id}/subscribe`, { private: true, asReply: true })),
+    ]
+  }
+
+  return [
+    section(
+      text(pings, content),
+    ).decorate(
+      button()
+        .emoji('💤')
+        .style('secondary')
+        .onClick(goto(`reminders/${data.id}/snooze`)),
+    )
+  ]
+}
+
+export function renderReminderComponents(data: ReminderData, opts?: ReminderComponentOpts): any[] {
+  return renderCordoComponents(buildReminderComponents(data, opts))
+}

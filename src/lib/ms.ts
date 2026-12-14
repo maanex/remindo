@@ -23,23 +23,18 @@ export type MsString = `${number}${Unit}`
  * @example ms('10 minutes') // 600000
  * @example ms('5sec') // 5000
  */
-export function ms<Input extends MsString | number | string>(str: Input): Input extends (MsString | number) ? number : (number | undefined) {
+export function ms(str: MsString | number): number
+export function ms(str: string): number | undefined
+export function ms(str: string | number): number | undefined {
 	if (typeof str === 'number')
 		return str
-
-	// @ts-ignore
-	str = String(str)
-	if (str.length > 100) {
-		// @ts-ignore
+	if (str.length > 100)
 		return undefined
-	}
 
 	const match = /^(-?(?:\d+)?\.?\d+) *(milliseconds?|msecs?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)?$/i
 		.exec(str)
-	if (!match) {
-		// @ts-ignore
+	if (!match)
 		return undefined
-	}
 
 	const matchStr = match[1]
 	if (!matchStr) return undefined
@@ -84,9 +79,7 @@ export function ms<Input extends MsString | number | string>(str: Input): Input 
 		case 'msec':
 		case 'ms':
 			return n
-		default: {
-			// @ts-ignore
+		default:
 			return undefined
-		}
 	}
 }

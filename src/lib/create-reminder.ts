@@ -3,6 +3,12 @@ import { goto } from "cordo/functions"
 import { resolveTimeRules } from "./resolve-time"
 import { registerReminder } from "../services/reminders"
 
+/**
+ * The +1 button carries all reminder ids in its custom_id, which Discord caps at 100 chars.
+ * nanoid ids are 21 chars, so more than 4 would not fit.
+ */
+const MAX_REMINDERS_PER_REQUEST = 4
+
 export type CreateReminderParams = {
   whenInput: string
   title?: string | null
@@ -30,7 +36,7 @@ export async function createReminder(params: CreateReminderParams): Promise<Crea
 
   const resolvedEntries = await resolveTimeRules(params.whenInput, {
     referenceDate: params.referenceDate ?? new Date(),
-    maxItems: 10,
+    maxItems: MAX_REMINDERS_PER_REQUEST,
   })
 
   if (resolvedEntries.length === 0)
@@ -72,8 +78,7 @@ export async function createReminder(params: CreateReminderParams): Promise<Crea
     ? `I'll remind ${user} ${topic}<t:${Math.floor(registeredTimes[0]! / 1000)}:R>${recurrenceNote}`
     : [
         `I'll remind ${user} ${topic}${recurrenceNote}`,
-        ...registeredTimes.slice(0, 10).map(t => `- <t:${Math.floor(t / 1000)}:R>`),
-        ...(registeredTimes.length > 10 ? [`- ... and ${registeredTimes.length - 10} more`] : []),
+        ...registeredTimes.map(t => `- <t:${Math.floor(t / 1000)}:R>`),
       ].join('\n')
 
   // const components = container(

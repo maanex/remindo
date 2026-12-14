@@ -171,7 +171,8 @@ describe('scripts/import-dump', () => {
       memDb.close()
     })
 
-    it('correctly parses and imports entire dbdump.txt into empty sqlite', async () => {
+    // dbdump.txt holds real user data and is not committed; this only runs where a local copy exists
+    it.skipIf(!fs.existsSync('dbdump.txt'))('correctly parses and imports entire dbdump.txt into empty sqlite', async () => {
       const content = fs.readFileSync('dbdump.txt', 'utf8')
       const reminders = parseDumpContent(content)
 

@@ -3,14 +3,14 @@ import { defineCordoRoute } from "cordo/core"
 import { goto } from "cordo/functions"
 import { getReminder, subscribeUser } from "../../../services/reminders"
 
-export default defineCordoRoute(async i => {
+export default defineCordoRoute(i => {
   const param = i.params.id
   if (!param) return
 
   const ids = param.split(',').map(s => s.trim()).filter(Boolean)
   if (ids.length === 0) return
 
-  const reminders = (await Promise.all(ids.map(id => getReminder(id)))).filter(Boolean)
+  const reminders = ids.map(getReminder).filter(r => r !== null)
   if (reminders.length === 0) {
     i.render(
       enforcePrivateResponse(),
@@ -20,7 +20,7 @@ export default defineCordoRoute(async i => {
   }
 
   // If user is already subscribed to all, allow them to unsubscribe
-  const isSubscribedToAll = reminders.every(r => r!.subscribers.includes(i.user.id))
+  const isSubscribedToAll = reminders.every(r => r.subscribers.includes(i.user.id))
   if (isSubscribedToAll) {
     i.render(
       enforcePrivateResponse(),
@@ -42,7 +42,7 @@ export default defineCordoRoute(async i => {
 
   // Not yet subscribed: subscribe the user to all
   for (const rem of reminders) {
-    await subscribeUser(i.user.id, rem!.id)
+    subscribeUser(i.user.id, rem.id)
   }
 
   i.render(

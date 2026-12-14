@@ -229,7 +229,7 @@ export async function fetchDiscordMessageDetails(
         const reactRes = await fetchWithRateLimit(url.toString(), token)
         if (!reactRes.ok) break
 
-        const users: any[] = await reactRes.json()
+        const users = await reactRes.json() as any[]
         if (!Array.isArray(users) || users.length === 0) break
 
         for (const u of users) {

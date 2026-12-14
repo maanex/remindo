@@ -1,4 +1,32 @@
+type DurationUnit = 'year' | 'month' | 'week' | 'day' | 'hour' | 'minute' | 'second'
 
+/** Every unit alias users may type. Lookup is exact first ("M" = month, "m" = minute), then lowercase. */
+const UNITS: Record<string, DurationUnit> = {
+	years: 'year', year: 'year', yrs: 'year', yr: 'year', y: 'year', jahre: 'year', jahr: 'year', j: 'year',
+	months: 'month', month: 'month', mo: 'month', M: 'month', monate: 'month', monat: 'month',
+	weeks: 'week', week: 'week', w: 'week', wochen: 'week', woche: 'week',
+	days: 'day', day: 'day', d: 'day', tage: 'day', tag: 'day', t: 'day',
+	hours: 'hour', hour: 'hour', hrs: 'hour', hr: 'hour', h: 'hour', stunden: 'hour', stunde: 'hour',
+	minutes: 'minute', minute: 'minute', mins: 'minute', min: 'minute', m: 'minute', minuten: 'minute',
+	seconds: 'second', second: 'second', secs: 'second', sec: 'second', s: 'second', sekunden: 'second', sekunde: 'second',
+}
+
+/** Regex source matching any unit alias (longest first), for use with the `i` flag */
+export const DURATION_UNIT_PATTERN = `(?:${Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|')})`
+
+const TOKEN = /([+-]?\d+(?:[.,]\d+)?)\s*(\p{L}+)/gu
+/** What may sit between duration tokens: whitespace, commas, "and"/"und" */
+const SEPARATORS = /^(?:\s|,|\band\b|\bund\b)*$/i
+
+function unitOf(str: string): DurationUnit | undefined {
+	return UNITS[str] ?? UNITS[str.toLowerCase()]
+}
+
+/**
+ * Parses a user-typed relative duration ("5m", "1h 30m", "1,5 hours", "in 2 tage") into milliseconds
+ * from `reference`. Months and years use calendar arithmetic. Returns undefined unless the whole
+ * input is a duration, so "5h example text" is not a duration.
+ */
 export function userMs(str: string, reference = new Date()): number | undefined {
 	switch (str.trim().toLowerCase()) {
 		case 'surprise':
@@ -6,90 +34,52 @@ export function userMs(str: string, reference = new Date()): number | undefined 
 		case 'random':
 			return Math.floor(Math.random() * 1000 * 60 * 60 * 24 * 7) + 1000 * 60 * 5 // random between 5 minutes and 7 days
 	}
-	
-	const normalized = str.replace(/^in\s+/i, '').replaceAll(' ', '')
-	const multipart = Array.from(normalized.matchAll(/[0-9\.,+-]+[a-zA-Z]+/g)).map(m => m[0])
 
-	const referenceTime = reference.getTime()
-	const start = new Date(referenceTime)
-	for (const part of multipart) {
-		const [ timeStr, unit ] = part.match(/^([0-9\.,+-]+)([a-zA-Z]+)$/)?.slice(1) ?? []
-		let time = Number(timeStr.replace(',', '.'))
+	const input = str.trim().replace(/^in\s+/i, '')
+	const tokens = Array.from(input.matchAll(TOKEN))
+	if (!tokens.length || !SEPARATORS.test(input.replace(TOKEN, ' ')))
+		return undefined
 
-		switch (unit) {
-			case 'years':
-			case 'year':
-			case 'yrs':
-			case 'jahre':
-			case 'jahr':
-			case 'j':
-			case 'yr':
-			case 'y':
-				start.setFullYear(start.getFullYear() + Math.floor(time))
-				if (time % 1 !== 0)
-					time = (time % 1) * 12
-				else
-					break
-			case 'months':
-			case 'monate':
-			case 'monat':
-			case 'month':
-			case 'mo':
-			case 'M':
-				start.setMonth(start.getMonth() + Math.floor(time))
-				if (time % 1 !== 0)
-					time = (time % 1) * 30.4375
-				else
-					break
-			case 'weeks':
-			case 'week':
-			case 'wochen':
-			case 'woche':
-			case 'w':
-				start.setDate(start.getDate() + Math.floor(time) * 7)
-				if (time % 1 !== 0)
-					time = (time % 1) * 7
-				else
-					break
-			case 'days':
-			case 'day':
-			case 'tage':
-			case 'tag':
-			case 't':
-			case 'd':
-				start.setDate(start.getDate() + Math.floor(time))
-				if (time % 1 !== 0)
-					time = (time % 1) * 24
-				else
-					break
-			case 'hours':
-			case 'hour':
-			case 'stunden':
-			case 'stunde':
-			case 'hrs':
-			case 'hr':
-			case 'h':
-				start.setTime(start.getTime() + time * 60 * 60 * 1000)
-				break
-			case 'minutes':
-			case 'minute':
-			case 'minuten':
-			case 'mins':
-			case 'min':
-			case 'm':
-				start.setTime(start.getTime() + time * 60 * 1000)
-				break
-			case 'seconds':
-			case 'second':
-			case 'sekunden':
-			case 'sekunde':
-			case 'secs':
-			case 'sec':
-			case 's':
-				start.setTime(start.getTime() + time * 1000)
-				break
-		}
+	const start = new Date(reference.getTime())
+	for (const [ , amountStr, unitStr ] of tokens) {
+		const unit = unitOf(unitStr!)
+		if (!unit)
+			return undefined
+		addDuration(start, Number(amountStr!.replace(',', '.')), unit)
 	}
 
-	return start.getTime() - referenceTime
+	return start.getTime() - reference.getTime()
+}
+
+/** Adds `amount` of `unit` to `date` in place; fractional calendar units carry over into the next smaller unit */
+function addDuration(date: Date, amount: number, unit: DurationUnit): void {
+	const whole = Math.trunc(amount)
+	const fraction = amount - whole
+	switch (unit) {
+		case 'year':
+			date.setFullYear(date.getFullYear() + whole)
+			if (fraction) addDuration(date, fraction * 12, 'month')
+			return
+		case 'month':
+			date.setMonth(date.getMonth() + whole)
+			if (fraction) addDuration(date, fraction * 30.4375, 'day')
+			return
+		case 'week':
+			date.setDate(date.getDate() + whole * 7)
+			if (fraction) addDuration(date, fraction * 7, 'day')
+			return
+		case 'day':
+			date.setDate(date.getDate() + whole)
+			if (fraction) addDuration(date, fraction * 24, 'hour')
+			return
+		case 'hour':
+			date.setTime(date.getTime() + amount * 60 * 60 * 1000)
+			return
+		case 'minute':
+			date.setTime(date.getTime() + amount * 60 * 1000)
+			return
+		case 'second':
+			date.setTime(date.getTime() + amount * 1000)
+			return
+	}
 }

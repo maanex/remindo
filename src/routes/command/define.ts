@@ -1,6 +1,7 @@
 import { container, enforcePrivateResponse, spacer, text } from "cordo/components"
 import { defineCordoCommand, defineCordoRoute } from "cordo/core"
 import { truncateString } from "../../lib/text"
+import { USER_AGENT } from "../../constants"
 
 type UrbanDefinition = {
   defid: number
@@ -34,7 +35,7 @@ export async function fetchUrbanDefinitions(term: string): Promise<UrbanDefiniti
 
   const res = await fetch(url.toString(), {
     headers: {
-      'User-Agent': 'CluelessBot/1.0',
+      'User-Agent': USER_AGENT,
     },
     signal: AbortSignal.timeout(10_000),
   })

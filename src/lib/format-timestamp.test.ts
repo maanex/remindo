@@ -51,5 +51,16 @@ describe('formatReminderTimestamp', () => {
     const secMonth = Math.floor(targetMonth / 1000)
     expect(formatReminderTimestamp(targetMonth, baseNow)).toBe(`<t:${secMonth}:d>`)
   })
-})
 
+  it('uses the Berlin calendar day, not UTC', () => {
+    // 20:00 Berlin to 01:00 Berlin the next day: same UTC day (18:00Z, 23:00Z), different Berlin days
+    const now = new Date('2026-10-14T18:00:00Z').getTime()
+    const afterMidnight = new Date('2026-10-14T23:00:00Z').getTime()
+    expect(formatReminderTimestamp(afterMidnight, now)).toBe(`<t:${Math.floor(afterMidnight / 1000)}:f>`)
+
+    // 00:30 Berlin (22:30 UTC the day before) to 20:00 Berlin: same Berlin day, different UTC days
+    const earlyMorning = new Date('2026-10-14T22:30:00Z').getTime()
+    const evening = new Date('2026-10-15T18:00:00Z').getTime()
+    expect(formatReminderTimestamp(evening, earlyMorning)).toBe(`<t:${Math.floor(evening / 1000)}:t>`)
+  })
+})

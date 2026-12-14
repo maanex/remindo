@@ -7,8 +7,9 @@ import { db, getMetadata, setMetadata } from '../db'
 export const LAST_BACKUP_KEY = 'last_backup_timestamp'
 const DEFAULT_INTERVAL_HOURS = 24
 
-let scheduledTimer: ReturnType<typeof setTimeout> | null = null
-let periodicInterval: ReturnType<typeof setInterval> | null = null
+const CHECK_INTERVAL_MS = 15 * 60 * 1000
+
+let checkInterval: ReturnType<typeof setInterval> | null = null
 let isBackingUp = false
 
 /**
@@ -132,87 +133,37 @@ export async function performBackup(): Promise<boolean> {
   }
 }
 
-function scheduleNextRun(delayMs: number): void {
-  if (scheduledTimer) {
-    clearTimeout(scheduledTimer)
-    scheduledTimer = null
-  }
-
-  scheduledTimer = setTimeout(async () => {
-    scheduledTimer = null
-    const success = await performBackup()
-    const intervalMs = getBackupIntervalMs()
-    // If failed, retry in 5 minutes; if succeeded, schedule for the next interval
-    const nextDelay = success ? intervalMs : Math.min(5 * 60 * 1000, intervalMs)
-    scheduleNextRun(nextDelay)
-  }, delayMs)
-}
-
 /**
- * Periodic tick to guard against system clock jumps, sleep, or timer drift.
+ * Runs a backup if the last successful one is older than the interval. Since only successful runs
+ * record a timestamp, a failed backup is simply retried on the next check.
  */
-function checkBackupSchedule(): void {
-  const webhookUrl = getBackupWebhookUrl()
-  if (!webhookUrl) return
-
-  const lastBackupStr = getMetadata(LAST_BACKUP_KEY)
-  const lastBackupTime = lastBackupStr ? Number(lastBackupStr) : 0
-  const intervalMs = getBackupIntervalMs()
-  const elapsed = Date.now() - lastBackupTime
-
-  if (elapsed >= intervalMs) {
-    console.log('[Backup] Backup is due (elapsed time exceeded interval). Executing now.')
-    performBackup().then((success) => {
-      const nextDelay = success ? intervalMs : Math.min(5 * 60 * 1000, intervalMs)
-      scheduleNextRun(nextDelay)
-    })
-  }
+async function backupIfDue(): Promise<void> {
+  const lastBackup = Number(getMetadata(LAST_BACKUP_KEY) ?? 0)
+  if (Date.now() - lastBackup < getBackupIntervalMs())
+    return
+  await performBackup()
 }
 
 /**
- * Initializes the daily SQLite database backup service.
+ * Starts the backup service: checks right away, then every CHECK_INTERVAL_MS.
  */
 export function initBackup(): void {
-  const webhookUrl = getBackupWebhookUrl()
-  if (!webhookUrl) {
-    console.log('[Backup] No BACKUP_WEBHOOK_URL configured in environment. Daily backup service is disabled.')
+  if (!getBackupWebhookUrl()) {
+    console.log('[Backup] No BACKUP_WEBHOOK_URL configured in environment. Backup service is disabled.')
     return
   }
 
-  const intervalMs = getBackupIntervalMs()
-  const lastBackupStr = getMetadata(LAST_BACKUP_KEY)
-  const lastBackupTime = lastBackupStr ? Number(lastBackupStr) : 0
-  const elapsed = Date.now() - lastBackupTime
+  console.log(`[Backup] Initialized. Backup interval: ${(getBackupIntervalMs() / (1000 * 60 * 60)).toFixed(1)} hours.`)
 
-  console.log(`[Backup] Initialized. Backup interval: ${(intervalMs / (1000 * 60 * 60)).toFixed(1)} hours.`)
-
-  if (!lastBackupTime || elapsed >= intervalMs) {
-    // Initial run on startup if never backed up or interval has elapsed
-    console.log('[Backup] No recent backup found. Triggering initial backup in 2 seconds...')
-    scheduleNextRun(2_000)
-  } else {
-    const remainingMs = Math.max(1_000, intervalMs - elapsed)
-    const minutesRemaining = Math.round(remainingMs / (1000 * 60))
-    console.log(`[Backup] Last backup was at ${new Date(lastBackupTime).toISOString()}. Next backup scheduled in ~${minutesRemaining} minutes.`)
-    scheduleNextRun(remainingMs)
-  }
-
-  // Periodic safety check every 15 minutes
-  if (!periodicInterval) {
-    periodicInterval = setInterval(checkBackupSchedule, 15 * 60 * 1000)
-  }
+  const check = () => backupIfDue()
+    .catch(err => console.error('[Backup] Backup check failed:', err))
+  check()
+  checkInterval ??= setInterval(check, CHECK_INTERVAL_MS)
 }
 
-/**
- * Stops scheduled backup timers and checks.
- */
 export function stopBackup(): void {
-  if (scheduledTimer) {
-    clearTimeout(scheduledTimer)
-    scheduledTimer = null
-  }
-  if (periodicInterval) {
-    clearInterval(periodicInterval)
-    periodicInterval = null
+  if (checkInterval) {
+    clearInterval(checkInterval)
+    checkInterval = null
   }
 }

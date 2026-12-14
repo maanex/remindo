@@ -1,7 +1,8 @@
 import { enforcePrivateResponse, modal, text, textInput } from "cordo/components"
 import { defineCordoRoute } from "cordo/core"
 import { goto } from "cordo/functions"
-import { buildReminderComponents, getReminder, registerReminder, type ReminderData } from "../../../services/reminders"
+import { getReminder, registerReminder, type ReminderData } from "../../../services/reminders"
+import { buildReminderComponents } from "../../../lib/reminder-ui"
 import { resolveTimeRules } from "../../../lib/resolve-time"
 import { ms } from "../../../lib/ms"
 
@@ -33,7 +34,7 @@ export default defineCordoRoute(async i => {
     return
   }
 
-  const reminder = await getReminder(reminderId)
+  const reminder = getReminder(reminderId)
   if (!reminder) {
     i.ack()
     i.locals.set('text', 'Looks like this reminder is a relic of the past...'),

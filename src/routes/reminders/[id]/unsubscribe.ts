@@ -2,7 +2,7 @@ import { enforcePrivateResponse, text } from "cordo/components"
 import { defineCordoRoute } from "cordo/core"
 import { getReminder, unsubscribeUser } from "../../../services/reminders"
 
-export default defineCordoRoute(async i => {
+export default defineCordoRoute(i => {
   const param = i.params.id
   if (!param) return
 
@@ -11,9 +11,9 @@ export default defineCordoRoute(async i => {
 
   let unsubscribedCount = 0
   for (const id of ids) {
-    const reminder = await getReminder(id)
+    const reminder = getReminder(id)
     if (reminder && reminder.subscribers.includes(i.user.id)) {
-      await unsubscribeUser(i.user.id, id)
+      unsubscribeUser(i.user.id, id)
       unsubscribedCount++
     }
   }
