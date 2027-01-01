@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
 import { db } from '../../src/db'
 import { app } from '../../src/server'
+import { resetRateLimits } from '../../src/server/rate-limit'
 import { registerReminder } from '../../src/services/reminders'
 import { rotateUserToken, signIcalToken } from '../../src/services/reminders/ical'
 import { createTask, getTask } from '../../src/services/tasks'
@@ -10,6 +11,7 @@ describe('HTTP Server: iCal, CalDAV, REST API, and DOCS.md', () => {
     db.exec('DELETE FROM reminder_sub')
     db.exec('DELETE FROM reminder')
     db.exec('DELETE FROM task')
+    resetRateLimits()
   })
 
   it('serves published DOCS.md at /DOCS.md and /api/v1/DOCS.md', async () => {
@@ -297,6 +299,75 @@ describe('HTTP Server: iCal, CalDAV, REST API, and DOCS.md', () => {
       })
       expect(delTask.status).toBe(204)
       expect(getTask('caldav-todo-1')).toBeNull()
+    })
+  })
+
+  describe('API limits and rate limiting', () => {
+    it('caps API task creation at 100 total tasks (including Discord-created) while allowing updates', async () => {
+      const token = await signIcalToken({ userId: 'capped-user' })
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+      // Seed 99 tasks (as if created via Discord)
+      for (let i = 0; i < 99; i++)
+        createTask({ user_id: 'capped-user', title: `Task ${i}` })
+
+      // 100th task succeeds via REST
+      const res100 = await app.request('/api/v1/tasks', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title: 'Task 99' }),
+      })
+      expect(res100.status).toBe(201)
+      const created = ((await res100.json()) as any).task
+
+      // 101st task rejected via REST
+      const res101 = await app.request('/api/v1/tasks', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title: 'Task 100' }),
+      })
+      expect(res101.status).toBe(403)
+
+      // 101st task also rejected via CalDAV PUT
+      const caldav101 = await app.request(`/caldav/${token}/calendars/tasks/overflow.ics`, {
+        method: 'PUT',
+        body: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:overflow\r\nSUMMARY:Overflow\r\nEND:VTODO\r\nEND:VCALENDAR\r\n',
+      })
+      expect(caldav101.status).toBe(403)
+
+      // Updating an existing task still works at 100
+      const patchRes = await app.request(`/api/v1/tasks/${created.id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ title: 'Updated 100th' }),
+      })
+      expect(patchRes.status).toBe(200)
+
+      // Discord (direct createTask) has no cap
+      expect(createTask({ user_id: 'capped-user', title: 'Discord 101st' }).title).toBe('Discord 101st')
+    })
+
+    it('enforces rate limits and sets rate-limit headers', async () => {
+      const token = await signIcalToken({ userId: 'rl-user' })
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+      let lastStatus = 200
+      let retryAfter: string | null = null
+      for (let i = 0; i < 61; i++) {
+        const res = await app.request('/api/v1/tasks', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ title: `Spam ${i}` }),
+        })
+        lastStatus = res.status
+        retryAfter = res.headers.get('retry-after')
+        if (i === 0) {
+          expect(res.headers.get('x-ratelimit-limit')).toBe('60')
+          expect(res.headers.get('x-ratelimit-remaining')).toBe('59')
+        }
+      }
+      expect(lastStatus).toBe(429)
+      expect(retryAfter).not.toBeNull()
     })
   })
 })

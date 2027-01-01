@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { Reminder, Task } from '../db'
 import { verifyIcalToken, type IcalScope } from '../services/reminders/ical'
+import { rateLimit } from './rate-limit'
 import {
   getReminderJumpUrl,
   getRemindersByScope,
@@ -59,12 +60,22 @@ async function readJsonBody(c: Context): Promise<Record<string, unknown> | null>
   }
 }
 
+export const API_MAX_TASKS = 100
+
 export function registerRestRoutes(app: Hono) {
   app.use('/api/v1/*', cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Authorization', 'Content-Type'],
   }))
+
+  const readLimiter = rateLimit({ bucket: 'rest-read', limit: 120, windowMs: 60_000, json: true })
+  const writeLimiter = rateLimit({ bucket: 'rest-write', limit: 60, windowMs: 60_000, json: true })
+  app.use('/api/v1/*', (c, next) => {
+    const method = c.req.method.toUpperCase()
+    const limiter = method === 'GET' || method === 'HEAD' ? readLimiter : writeLimiter
+    return limiter(c, next)
+  })
 
   app.get('/api/v1/health', c => c.json({ ok: true }))
 
@@ -161,6 +172,9 @@ export function registerRestRoutes(app: Hono) {
     const title = typeof body.title === 'string' ? body.title.trim() : ''
     if (!title)
       return c.json({ error: 'Field "title" must be a non-empty string' }, 400)
+
+    if (getTasksForUser(scope.userId).length >= API_MAX_TASKS)
+      return c.json({ error: `Task limit reached (maximum ${API_MAX_TASKS} tasks)` }, 403)
 
     const description = body.description === undefined || body.description === null
       ? null

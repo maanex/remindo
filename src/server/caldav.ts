@@ -21,6 +21,8 @@ import {
   getTasksForUser,
   updateTask,
 } from '../services/tasks'
+import { API_MAX_TASKS } from './rest'
+import { rateLimit } from './rate-limit'
 
 const DAV_HEADER = '1, 2, 3, calendar-access'
 const XML_CONTENT_TYPE = 'application/xml; charset=utf-8'
@@ -573,6 +575,9 @@ async function handleCaldav(c: Context) {
         })
       }
 
+      if (getTasksForUser(scope.userId).length >= API_MAX_TASKS)
+        return c.text(`Forbidden: task limit reached (maximum ${API_MAX_TASKS} tasks)`, 403)
+
       const created = createTask({
         id: taskId,
         user_id: scope.userId,
@@ -600,6 +605,14 @@ async function handleCaldav(c: Context) {
 }
 
 export function registerCaldavRoutes(app: Hono) {
+  const readLimiter = rateLimit({ bucket: 'caldav-read', limit: 120, windowMs: 60_000 })
+  const writeLimiter = rateLimit({ bucket: 'caldav-write', limit: 60, windowMs: 60_000 })
+  app.use('/caldav/*', (c, next) => {
+    const method = c.req.method.toUpperCase()
+    const limiter = method === 'PUT' || method === 'DELETE' ? writeLimiter : readLimiter
+    return limiter(c, next)
+  })
+
   app.all('/.well-known/caldav', c => c.redirect('/caldav/', 301))
   app.all('/caldav', handleCaldav)
   app.all('/caldav/*', handleCaldav)

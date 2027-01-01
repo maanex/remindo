@@ -3,6 +3,7 @@ import { buildIcalendar, verifyIcalToken } from '../services/reminders/ical'
 import { getReminderJumpUrl, getRemindersByScope } from '../services/reminders'
 import { getCalendarDisplayName, registerCaldavRoutes } from './caldav'
 import { registerRestRoutes } from './rest'
+import { rateLimit } from './rate-limit'
 import { API_DOCS } from './docs'
 
 export const app = new Hono()
@@ -16,7 +17,7 @@ for (const docRoute of ['/DOCS.md', '/docs.md', '/api/v1/DOCS.md']) {
   }))
 }
 
-app.get('/ical/:token', async c => {
+app.get('/ical/:token', rateLimit({ bucket: 'ical-read', limit: 120, windowMs: 60_000 }), async c => {
   // calendar apps sometimes like a file extension, accept it optionally
   const token = c.req.param('token').replace(/\.ics$/i, '')
   const scope = await verifyIcalToken(token)

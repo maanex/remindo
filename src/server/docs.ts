@@ -34,7 +34,12 @@ Keep tokens secret — anyone holding a token has the permissions of its scope.
 ## REST API (\`/api/v1\`)
 
 All request and response bodies are JSON (\`Content-Type: application/json\`).
-Error responses use standard HTTP status codes (\`400\`, \`401\`, \`403\`, \`404\`) with \`{ "error": "message" }\`.
+Error responses use standard HTTP status codes (\`400\`, \`401\`, \`403\`, \`404\`, \`429\`) with \`{ "error": "message" }\`.
+
+### Rate Limits
+- **Reads** (\`GET\`, \`HEAD\`, \`PROPFIND\`, \`REPORT\`): 120 requests per minute.
+- **Writes** (\`POST\`, \`PATCH\`, \`PUT\`, \`DELETE\`): 60 requests per minute.
+- Responses include \`X-RateLimit-Limit\`, \`X-RateLimit-Remaining\`, and \`X-RateLimit-Reset\` headers (\`Retry-After\` on \`429\`).
 
 ### Health & Identity
 
@@ -142,7 +147,7 @@ Response \`200 OK\`:
 \`\`\`
 
 #### \`POST /api/v1/tasks\`
-Creates a new task.
+Creates a new task (limited to a maximum of 100 tasks per user via the API; returns \`403\` when at the limit).
 - Body:
   - \`title\` (string, required, non-empty)
   - \`description\` (string | null, optional)
