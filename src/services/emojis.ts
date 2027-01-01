@@ -224,6 +224,7 @@ const EmojiInterface = {
   plus1: fromName('plus1'),
   zzz: fromName('zzz'),
   task: fromName('task'),
+  stop: fromName('stop'),
 } as const
 
 type EmojisType = typeof EmojiInterface & Record<string, EmojiInstance>

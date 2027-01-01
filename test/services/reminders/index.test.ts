@@ -9,10 +9,12 @@ mock.module('../../../src/services/reminders/ui', () => ({
 const { db } = await import('../../../src/db')
 const {
   checkDueReminders,
+  endReminder,
   getReminder,
   getRemindersForUser,
   initReminders,
   registerReminder,
+  restartReminder,
   stopReminders,
   subscribeUser,
   unsubscribeUser,
@@ -207,5 +209,38 @@ describe('subscriptions', () => {
     const sooner = await registerReminder(base({ user_id: 'lister', time: Date.now() + 10_000 }))
 
     expect((getRemindersForUser('lister')).map(r => r.id)).toEqual([ sooner, later ])
+  })
+})
+
+describe('endReminder and restartReminder', () => {
+  it('ends and restarts a recurring reminder while tracking ended_by and restarted_by', async () => {
+    const past = Date.now() - 1000
+    const id = await registerReminder(base({
+      time: past,
+      rrule: 'RRULE:FREQ=DAILY;INTERVAL=1',
+    }))
+
+    // First firing increments trigger_count to 1 and rolls forward
+    expect(getReminder(id)?.trigger_count).toBe(1)
+    expect(getRemindersForUser('alice').map(r => r.id)).toContain(id)
+
+    // Ending marks triggered_at + ended_by and hides it from active reminders
+    const ended = endReminder(id, 'bob')
+    expect(ended?.ended_by).toBe('bob')
+    expect(ended?.triggered_at).toBeGreaterThan(0)
+    expect(getRemindersForUser('alice').map(r => r.id)).not.toContain(id)
+
+    // Restarting clears triggered_at, records restarted_by, and keeps ended_by
+    const restarted = restartReminder(id, 'alice')
+    expect(restarted?.triggered_at).toBeNull()
+    expect(restarted?.ended_by).toBe('bob')
+    expect(restarted?.restarted_by).toBe('alice')
+    expect(restarted?.time).toBeGreaterThan(Date.now())
+    expect(getRemindersForUser('alice').map(r => r.id)).toContain(id)
+
+    // Ending a second time updates ended_by while preserving restarted_by
+    const endedAgain = endReminder(id, 'charlie')
+    expect(endedAgain?.ended_by).toBe('charlie')
+    expect(endedAgain?.restarted_by).toBe('alice')
   })
 })

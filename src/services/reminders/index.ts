@@ -57,14 +57,16 @@ function toReminderData(rows: Reminder[]): ReminderData[] {
     snooze_count: row.snooze_count ?? 0,
     trigger_count: row.trigger_count ?? 0,
     triggered_at: row.triggered_at ?? null,
+    ended_by: row.ended_by ?? null,
+    restarted_by: row.restarted_by ?? null,
     subscribers: subs.get(row.id) ?? [],
   }))
 }
 
 function saveReminderToDb(reminder: ReminderData) {
   db.query(`
-    INSERT INTO reminder (id, time, title, channel_id, guild_id, source_id, rrule, snooze_count, trigger_count, created_at, triggered_at)
-    VALUES ($id, $time, $title, $channel_id, $guild_id, $source_id, $rrule, $snooze_count, $trigger_count, $created_at, $triggered_at)
+    INSERT INTO reminder (id, time, title, channel_id, guild_id, source_id, rrule, snooze_count, trigger_count, created_at, triggered_at, ended_by, restarted_by)
+    VALUES ($id, $time, $title, $channel_id, $guild_id, $source_id, $rrule, $snooze_count, $trigger_count, $created_at, $triggered_at, $ended_by, $restarted_by)
   `).run({
     $id: reminder.id,
     $time: reminder.time,
@@ -77,6 +79,8 @@ function saveReminderToDb(reminder: ReminderData) {
     $trigger_count: reminder.trigger_count,
     $created_at: reminder.created_at,
     $triggered_at: reminder.triggered_at ?? null,
+    $ended_by: reminder.ended_by ?? null,
+    $restarted_by: reminder.restarted_by ?? null,
   })
 
   for (const userId of reminder.subscribers) {
@@ -149,6 +153,8 @@ export async function registerReminder(params: {
     trigger_count: 0,
     created_at: Date.now(),
     triggered_at: null,
+    ended_by: null,
+    restarted_by: null,
     subscribers: [ params.user_id ],
   }
 
@@ -240,6 +246,77 @@ export function getReminderJumpUrl(r: Pick<Reminder, 'channel_id' | 'guild_id' |
     : `https://discord.com/channels/${scope}/${r.channel_id}`
 }
 
+export function getNextOccurrenceTime(reminder: Pick<Reminder, 'rrule' | 'time'>, now = Date.now()): number | null {
+  if (!reminder.rrule)
+    return reminder.time > now ? reminder.time : null
+  try {
+    const rule = rrulestr(reminder.rrule)
+    const nextDate = rule.after(new Date(now))
+    return nextDate ? nextDate.getTime() : null
+  } catch (err) {
+    console.error('Failed to calculate next occurrence for recurring reminder:', err)
+    return null
+  }
+}
+
+/** Stops a recurring reminder for everyone; keeps it in DB for PRUNE_AFTER so it can be restarted or moved to DMs */
+export function endReminder(id: string, userId: string): ReminderData | null {
+  const reminder = getReminder(id)
+  if (!reminder)
+    return null
+
+  clearTimer(id)
+  const now = Date.now()
+  db.query(`
+    UPDATE reminder
+    SET triggered_at = $now, ended_by = $endedBy
+    WHERE id = $id
+  `).run({
+    $now: now,
+    $endedBy: userId,
+    $id: id,
+  })
+
+  return {
+    ...reminder,
+    triggered_at: now,
+    ended_by: userId,
+  }
+}
+
+/** Re-enables a previously ended recurring reminder in its original channel */
+export function restartReminder(id: string, userId: string): ReminderData | null {
+  const reminder = getReminder(id)
+  if (!reminder)
+    return null
+
+  const now = Date.now()
+  const nextTime = reminder.time > now
+    ? reminder.time
+    : getNextOccurrenceTime(reminder, now)
+  if (!nextTime)
+    return null
+
+  db.query(`
+    UPDATE reminder
+    SET triggered_at = NULL, time = $time, restarted_by = $restartedBy
+    WHERE id = $id
+  `).run({
+    $time: nextTime,
+    $restartedBy: userId,
+    $id: id,
+  })
+
+  scheduleIfDueSoon(id, nextTime)
+
+  return {
+    ...reminder,
+    time: nextTime,
+    triggered_at: null,
+    restarted_by: userId,
+  }
+}
+
 // --- Recurrence & Dispatch ---
 
 /** Moves a recurring reminder to its next occurrence. Returns false if it is not recurring or has no next occurrence. */
@@ -308,15 +385,15 @@ export async function triggerReminder(data: ReminderData) {
       return
     }
 
-    const components = renderReminderComponents(data)
-    if (!await sendToChannel(data, components))
-      await sendAsDirectMessages(data, components)
-
     data.trigger_count = (data.trigger_count ?? 0) + 1
     db.query(`UPDATE reminder SET trigger_count = $count WHERE id = $id`).run({
       $count: data.trigger_count,
       $id: data.id,
     })
+
+    const components = renderReminderComponents(data)
+    if (!await sendToChannel(data, components))
+      await sendAsDirectMessages(data, components)
 
     if (rollForwardRecurring(data))
       return

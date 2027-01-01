@@ -1,4 +1,4 @@
-import { button, menuItem, overflowMenu, section, selectString, text } from 'cordo/components'
+import { button, container, menuItem, overflowMenu, section, selectString, text } from 'cordo/components'
 import { goto } from 'cordo/functions'
 import { ms } from '../../lib/ms'
 import { renderCordoComponents } from '../../lib/cordo'
@@ -32,14 +32,90 @@ export type ReminderComponentOpts = {
   snoozeOpen?: boolean
   snoozeText?: string
   snoozePlaceholder?: string
+  ended?: boolean
+  restarted?: boolean
 }
 
-/** The message a reminder fires with, plus its snooze states */
+function buildNormalOverflowMenu(data: ReminderData) {
+  const menu = overflowMenu()
+    .group(
+      menuItem()
+        .label('Snooze for 2 hours')
+        .emoji(Emojis.zzz)
+        .onClick(goto(`reminders/${data.id}/snooze/2h`)),
+      menuItem()
+        .label('Snooze until tomorrow')
+        .emoji(Emojis.empty)
+        .onClick(goto(`reminders/${data.id}/snooze/tomorrow`)),
+      menuItem()
+        .label('Snooze custom duration')
+        .emoji(Emojis.empty)
+        .onClick(goto(`reminders/${data.id}/snooze/custom`)),
+    )
+    .group(
+      menuItem()
+        .label('Convert to task')
+        .emoji(Emojis.task)
+        .onClick(goto(`reminders/${data.id}/to-task`, { private: true, asReply: true })),
+    )
+
+  if (data.rrule && data.trigger_count > 4) {
+    menu.group(
+      menuItem()
+        .label('End for everyone')
+        .description('"Shut the fuck up"')
+        .emoji(Emojis.stop)
+        .style('danger')
+        .onClick(goto(`reminders/${data.id}/end`)),
+    )
+  }
+
+  return menu
+}
+
+/** The message a reminder fires with, plus its snooze / ended states */
 export function buildReminderComponents(data: ReminderData, opts?: ReminderComponentOpts) {
   const content = formatReminderTitle(data.title, data.snooze_count)
   const pings = (data.rrule ? '🔄 ' : '')
     + data.subscribers.map(s => `<@${s}>`).join(' ')
     + ((data.subscribers.length > 1) ? '\n' : '')
+
+  if (opts?.ended) {
+    return [
+      text(pings, content),
+      container(
+        section(
+          text(`Ended for everyone by <@${data.ended_by}>`),
+        ).decorate(
+          overflowMenu().group(
+            menuItem()
+              .label('Restart')
+              .emoji('🔄')
+              .onClick(goto(`reminders/${data.id}/restart/channel`)),
+            menuItem()
+              .label('Continue in my DMs')
+              .emoji('📩')
+              .onClick(goto(`reminders/${data.id}/restart/dm`, { private: true, asReply: true })),
+          ),
+        ),
+      ),
+    ]
+  }
+
+  if (opts?.restarted) {
+    const statusText = data.ended_by
+      ? `Ended for everyone by <@${data.ended_by}>\nUndone by <@${data.restarted_by}>`
+      : `Undone by <@${data.restarted_by}>`
+
+    return [
+      section(
+        text(pings, content),
+      ).decorate(buildNormalOverflowMenu(data)),
+      container(
+        text(statusText),
+      ),
+    ]
+  }
 
   if (opts?.snoozeOpen) {
     return [
@@ -64,29 +140,7 @@ export function buildReminderComponents(data: ReminderData, opts?: ReminderCompo
   return [
     section(
       text(pings, content),
-    ).decorate(
-      overflowMenu()
-        .group(
-          menuItem()
-            .label('Snooze for 2 hours')
-            .emoji(Emojis.zzz)
-            .onClick(goto(`reminders/${data.id}/snooze/2h`)),
-          menuItem()
-            .label('Snooze until tomorrow')
-            .emoji(Emojis.empty)
-            .onClick(goto(`reminders/${data.id}/snooze/tomorrow`)),
-          menuItem()
-            .label('Snooze custom duration')
-            .emoji(Emojis.empty)
-            .onClick(goto(`reminders/${data.id}/snooze/custom`)),
-        )
-        .group(
-          menuItem()
-            .label('Convert to task')
-            .emoji(Emojis.task)
-            .onClick(goto(`reminders/${data.id}/to-task`, { private: true, asReply: true })),
-        ),
-    ),
+    ).decorate(buildNormalOverflowMenu(data)),
   ]
 }
 

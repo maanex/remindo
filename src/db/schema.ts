@@ -12,6 +12,8 @@ export interface Reminder {
   trigger_count: number
   created_at: number
   triggered_at?: number | null
+  ended_by?: string | null
+  restarted_by?: string | null
 }
 
 export interface ReminderSub {
@@ -76,7 +78,9 @@ CREATE TABLE IF NOT EXISTS reminder (
   snooze_count INTEGER NOT NULL DEFAULT 0,
   trigger_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  triggered_at INTEGER
+  triggered_at INTEGER,
+  ended_by TEXT,
+  restarted_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS reminder_sub (
@@ -185,6 +189,16 @@ export function initSchema(db: Database) {
   }
   try {
     db.exec(`ALTER TABLE reminder ADD COLUMN trigger_count INTEGER NOT NULL DEFAULT 0;`)
+  } catch (_) {
+    // Column already exists
+  }
+  try {
+    db.exec(`ALTER TABLE reminder ADD COLUMN ended_by TEXT;`)
+  } catch (_) {
+    // Column already exists
+  }
+  try {
+    db.exec(`ALTER TABLE reminder ADD COLUMN restarted_by TEXT;`)
   } catch (_) {
     // Column already exists
   }
