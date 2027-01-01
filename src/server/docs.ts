@@ -1,3 +1,5 @@
+import { API_MAX_TASKS, API_RATE_LIMIT_READ, API_RATE_LIMIT_WRITE } from '../constants'
+
 export const API_DOCS = `# Remindo Calendar & Tasks API
 
 This document describes the HTTP API exposed by **Remindo** so humans, scripts, and AI agents can integrate with reminders and tasks.
@@ -37,8 +39,8 @@ All request and response bodies are JSON (\`Content-Type: application/json\`).
 Error responses use standard HTTP status codes (\`400\`, \`401\`, \`403\`, \`404\`, \`429\`) with \`{ "error": "message" }\`.
 
 ### Rate Limits
-- **Reads** (\`GET\`, \`HEAD\`, \`PROPFIND\`, \`REPORT\`): 120 requests per minute.
-- **Writes** (\`POST\`, \`PATCH\`, \`PUT\`, \`DELETE\`): 60 requests per minute.
+- **Reads** (\`GET\`, \`HEAD\`, \`PROPFIND\`, \`REPORT\`): ${API_RATE_LIMIT_READ} requests per minute.
+- **Writes** (\`POST\`, \`PATCH\`, \`PUT\`, \`DELETE\`): ${API_RATE_LIMIT_WRITE} requests per minute.
 - Responses include \`X-RateLimit-Limit\`, \`X-RateLimit-Remaining\`, and \`X-RateLimit-Reset\` headers (\`Retry-After\` on \`429\`).
 
 ### Health & Identity
@@ -147,7 +149,7 @@ Response \`200 OK\`:
 \`\`\`
 
 #### \`POST /api/v1/tasks\`
-Creates a new task (limited to a maximum of 100 tasks per user via the API; returns \`403\` when at the limit).
+Creates a new task (limited to a maximum of ${API_MAX_TASKS} tasks per user via the API; returns \`403\` when at the limit).
 - Body:
   - \`title\` (string, required, non-empty)
   - \`description\` (string | null, optional)

@@ -21,7 +21,12 @@ import {
   getTasksForUser,
   updateTask,
 } from '../services/tasks'
-import { API_MAX_TASKS } from './rest'
+import {
+  API_MAX_TASKS,
+  API_RATE_LIMIT_READ,
+  API_RATE_LIMIT_WINDOW_MS,
+  API_RATE_LIMIT_WRITE,
+} from '../constants'
 import { rateLimit } from './rate-limit'
 
 const DAV_HEADER = '1, 2, 3, calendar-access'
@@ -605,8 +610,8 @@ async function handleCaldav(c: Context) {
 }
 
 export function registerCaldavRoutes(app: Hono) {
-  const readLimiter = rateLimit({ bucket: 'caldav-read', limit: 120, windowMs: 60_000 })
-  const writeLimiter = rateLimit({ bucket: 'caldav-write', limit: 60, windowMs: 60_000 })
+  const readLimiter = rateLimit({ bucket: 'caldav-read', limit: API_RATE_LIMIT_READ, windowMs: API_RATE_LIMIT_WINDOW_MS })
+  const writeLimiter = rateLimit({ bucket: 'caldav-write', limit: API_RATE_LIMIT_WRITE, windowMs: API_RATE_LIMIT_WINDOW_MS })
   app.use('/caldav/*', (c, next) => {
     const method = c.req.method.toUpperCase()
     const limiter = method === 'PUT' || method === 'DELETE' ? writeLimiter : readLimiter

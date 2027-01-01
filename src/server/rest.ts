@@ -1,5 +1,11 @@
 import type { Context, Hono } from 'hono'
 import { cors } from 'hono/cors'
+import {
+  API_MAX_TASKS,
+  API_RATE_LIMIT_READ,
+  API_RATE_LIMIT_WINDOW_MS,
+  API_RATE_LIMIT_WRITE,
+} from '../constants'
 import type { Reminder, Task } from '../db'
 import { verifyIcalToken, type IcalScope } from '../services/reminders/ical'
 import { rateLimit } from './rate-limit'
@@ -60,8 +66,6 @@ async function readJsonBody(c: Context): Promise<Record<string, unknown> | null>
   }
 }
 
-export const API_MAX_TASKS = 100
-
 export function registerRestRoutes(app: Hono) {
   app.use('/api/v1/*', cors({
     origin: '*',
@@ -69,8 +73,8 @@ export function registerRestRoutes(app: Hono) {
     allowHeaders: ['Authorization', 'Content-Type'],
   }))
 
-  const readLimiter = rateLimit({ bucket: 'rest-read', limit: 120, windowMs: 60_000, json: true })
-  const writeLimiter = rateLimit({ bucket: 'rest-write', limit: 60, windowMs: 60_000, json: true })
+  const readLimiter = rateLimit({ bucket: 'rest-read', limit: API_RATE_LIMIT_READ, windowMs: API_RATE_LIMIT_WINDOW_MS, json: true })
+  const writeLimiter = rateLimit({ bucket: 'rest-write', limit: API_RATE_LIMIT_WRITE, windowMs: API_RATE_LIMIT_WINDOW_MS, json: true })
   app.use('/api/v1/*', (c, next) => {
     const method = c.req.method.toUpperCase()
     const limiter = method === 'GET' || method === 'HEAD' ? readLimiter : writeLimiter

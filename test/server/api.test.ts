@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test'
+import { API_MAX_TASKS, API_RATE_LIMIT_WRITE } from '../../src/constants'
 import { db } from '../../src/db'
 import { app } from '../../src/server'
 import { resetRateLimits } from '../../src/server/rate-limit'
@@ -307,8 +308,8 @@ describe('HTTP Server: iCal, CalDAV, REST API, and DOCS.md', () => {
       const token = await signIcalToken({ userId: 'capped-user' })
       const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
-      // Seed 99 tasks (as if created via Discord)
-      for (let i = 0; i < 99; i++)
+      // Seed API_MAX_TASKS - 1 tasks (as if created via Discord)
+      for (let i = 0; i < API_MAX_TASKS - 1; i++)
         createTask({ user_id: 'capped-user', title: `Task ${i}` })
 
       // 100th task succeeds via REST
@@ -353,7 +354,7 @@ describe('HTTP Server: iCal, CalDAV, REST API, and DOCS.md', () => {
 
       let lastStatus = 200
       let retryAfter: string | null = null
-      for (let i = 0; i < 61; i++) {
+      for (let i = 0; i < API_RATE_LIMIT_WRITE + 1; i++) {
         const res = await app.request('/api/v1/tasks', {
           method: 'POST',
           headers,
@@ -362,8 +363,8 @@ describe('HTTP Server: iCal, CalDAV, REST API, and DOCS.md', () => {
         lastStatus = res.status
         retryAfter = res.headers.get('retry-after')
         if (i === 0) {
-          expect(res.headers.get('x-ratelimit-limit')).toBe('60')
-          expect(res.headers.get('x-ratelimit-remaining')).toBe('59')
+          expect(res.headers.get('x-ratelimit-limit')).toBe(String(API_RATE_LIMIT_WRITE))
+          expect(res.headers.get('x-ratelimit-remaining')).toBe(String(API_RATE_LIMIT_WRITE - 1))
         }
       }
       expect(lastStatus).toBe(429)
