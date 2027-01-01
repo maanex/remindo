@@ -2,7 +2,7 @@
 cordo lockfile version 1
 
 [reg]
-idc 23
+idc 24
 lutc 0
 csync c3ab769a7d1879465fa7dc4bb8254428242d644e31ec9dd77d460dc1f11bc718
 
@@ -30,6 +30,7 @@ j00 tasks/[id]/toggle.ts
 k00 tasks/page/[page].ts
 l00 reminders/[id]/end.ts
 m00 reminders/[id]/restart/[mode].ts
+n00 reminders/[id]/send-to-dm.ts
 
 [lut]
 

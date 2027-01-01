@@ -57,6 +57,14 @@ function buildNormalOverflowMenu(data: ReminderData) {
         .label('Convert to task')
         .emoji(Emojis.task)
         .onClick(goto(`reminders/${data.id}/to-task`, { private: true, asReply: true })),
+      ...(data.guild_id
+        ? [
+            menuItem()
+              .label('Send to DMs')
+              .emoji(Emojis.empty)
+              .onClick(goto(`reminders/${data.id}/send-to-dm`, { private: true, asReply: true })),
+          ]
+        : []),
     )
 
   if (data.rrule && data.trigger_count > 4) {

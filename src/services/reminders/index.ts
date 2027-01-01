@@ -166,6 +166,36 @@ export async function registerReminder(params: {
   return reminder.id
 }
 
+/** Saves an already-triggered one-off copy (e.g. forwarded to DMs) so it can be snoozed without firing again */
+export function createTriggeredCopy(params: {
+  title?: string | null
+  channel_id: string
+  guild_id?: string | null
+  snooze_count?: number
+  user_id: string
+}): ReminderData {
+  const now = Date.now()
+  const reminder: ReminderData = {
+    id: nanoid(),
+    time: now,
+    title: params.title ?? null,
+    channel_id: params.channel_id,
+    guild_id: params.guild_id ?? null,
+    source_id: null,
+    rrule: null,
+    snooze_count: params.snooze_count ?? 0,
+    trigger_count: 1,
+    created_at: now,
+    triggered_at: now,
+    ended_by: null,
+    restarted_by: null,
+    subscribers: [ params.user_id ],
+  }
+
+  saveReminderToDb(reminder)
+  return reminder
+}
+
 /** Returns false if the user was already subscribed */
 export function subscribeUser(userId: string, reminderId: string): boolean {
   const res = db.query(`
