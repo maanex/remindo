@@ -55,6 +55,7 @@ function toReminderData(rows: Reminder[]): ReminderData[] {
     ...row,
     guild_id: row.guild_id ?? null,
     snooze_count: row.snooze_count ?? 0,
+    trigger_count: row.trigger_count ?? 0,
     triggered_at: row.triggered_at ?? null,
     subscribers: subs.get(row.id) ?? [],
   }))
@@ -62,8 +63,8 @@ function toReminderData(rows: Reminder[]): ReminderData[] {
 
 function saveReminderToDb(reminder: ReminderData) {
   db.query(`
-    INSERT INTO reminder (id, time, title, channel_id, guild_id, source_id, rrule, snooze_count, created_at, triggered_at)
-    VALUES ($id, $time, $title, $channel_id, $guild_id, $source_id, $rrule, $snooze_count, $created_at, $triggered_at)
+    INSERT INTO reminder (id, time, title, channel_id, guild_id, source_id, rrule, snooze_count, trigger_count, created_at, triggered_at)
+    VALUES ($id, $time, $title, $channel_id, $guild_id, $source_id, $rrule, $snooze_count, $trigger_count, $created_at, $triggered_at)
   `).run({
     $id: reminder.id,
     $time: reminder.time,
@@ -73,6 +74,7 @@ function saveReminderToDb(reminder: ReminderData) {
     $source_id: reminder.source_id ?? null,
     $rrule: reminder.rrule ?? null,
     $snooze_count: reminder.snooze_count,
+    $trigger_count: reminder.trigger_count,
     $created_at: reminder.created_at,
     $triggered_at: reminder.triggered_at ?? null,
   })
@@ -144,6 +146,7 @@ export async function registerReminder(params: {
     source_id: params.source_id ?? null,
     rrule: params.rrule ?? null,
     snooze_count: params.snooze_count ?? 0,
+    trigger_count: 0,
     created_at: Date.now(),
     triggered_at: null,
     subscribers: [ params.user_id ],
@@ -308,6 +311,12 @@ export async function triggerReminder(data: ReminderData) {
     const components = renderReminderComponents(data)
     if (!await sendToChannel(data, components))
       await sendAsDirectMessages(data, components)
+
+    data.trigger_count = (data.trigger_count ?? 0) + 1
+    db.query(`UPDATE reminder SET trigger_count = $count WHERE id = $id`).run({
+      $count: data.trigger_count,
+      $id: data.id,
+    })
 
     if (rollForwardRecurring(data))
       return

@@ -53,7 +53,7 @@ const route = defineCordoRoute(async i => {
         )
 
   const icalButton = button()
-    .label('Ical Link')
+    .label('Ical & Api')
     .style('secondary')
     .disabled(isEditing)
     .onClick(goto('reminders/ical-links'))
@@ -64,10 +64,10 @@ const route = defineCordoRoute(async i => {
       ...(hasReminders
         ? reminderItems
         : [ text('*You currently have no active reminders.*') ]),
-      hasReminders
-        ? row(editButton, icalButton)
-        : row(icalButton),
     ),
+    hasReminders
+      ? row(editButton, icalButton)
+      : row(icalButton),
   )
 })
 

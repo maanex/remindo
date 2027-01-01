@@ -2,9 +2,9 @@
 cordo lockfile version 1
 
 [reg]
-idc 16
+idc 21
 lutc 0
-csync e727efda1d3bd9899f26b8ffe67738ad1eaed8da97f509929fd3648c7bf59ba9
+csync c3ab769a7d1879465fa7dc4bb8254428242d644e31ec9dd77d460dc1f11bc718
 
 [routes]
 000 command/test.ts
@@ -23,6 +23,11 @@ c00 reminders/[id]/unsubscribe.ts
 d00 command/define.ts
 e00 command/xkcd.ts
 f00 reminders/ical-links.ts
+g00 command/tasks.ts
+h00 reminders/[id]/snooze/[action].ts
+i00 reminders/[id]/to-task.ts
+j00 tasks/[id]/toggle.ts
+k00 tasks/page/[page].ts
 
 [lut]
 

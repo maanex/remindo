@@ -1,16 +1,19 @@
 import { Hono } from 'hono'
-import { buildIcalendar, verifyIcalToken, type IcalScope } from '../services/reminders/ical'
+import { buildIcalendar, verifyIcalToken } from '../services/reminders/ical'
 import { getReminderJumpUrl, getRemindersByScope } from '../services/reminders'
+import { getCalendarDisplayName, registerCaldavRoutes } from './caldav'
+import { registerRestRoutes } from './rest'
+import { API_DOCS } from './docs'
 
 export const app = new Hono()
 
 app.get('/', c => c.text('ok'))
 
-function getCalendarName(scope: IcalScope): string {
-  if (scope.channelId && !scope.userId) return 'Channel Reminders'
-  if (scope.guildId && scope.userId) return 'My Server Reminders'
-  if (scope.guildId) return 'Server Reminders'
-  return 'My Reminders'
+for (const docRoute of ['/DOCS.md', '/docs.md', '/api/v1/DOCS.md']) {
+  app.get(docRoute, c => c.body(API_DOCS, 200, {
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Cache-Control': 'public, max-age=300',
+  }))
 }
 
 app.get('/ical/:token', async c => {
@@ -22,11 +25,11 @@ app.get('/ical/:token', async c => {
 
   const reminders = getRemindersByScope(scope)
   const ics = buildIcalendar({
-    name: getCalendarName(scope),
+    name: getCalendarDisplayName(scope),
     events: reminders.map(r => {
       const url = getReminderJumpUrl(r)
       return {
-        uid: `${r.id}@cluelessbot`,
+        uid: `${r.id}@remindo`,
         start: r.time,
         summary: r.title || 'Reminder',
         description: url,
@@ -44,8 +47,11 @@ app.get('/ical/:token', async c => {
   })
 })
 
+registerCaldavRoutes(app)
+registerRestRoutes(app)
+
 export function initServer() {
-  const port = Number(process.env.PORT || 3000)
+  const port = Number(process.env.PORT || 3337)
   const server = Bun.serve({ port, fetch: app.fetch })
   console.log(`HTTP server listening on :${server.port}`)
   return server

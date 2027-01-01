@@ -5,7 +5,7 @@
     "": {
       "name": "cluelessbot",
       "dependencies": {
-        "cordo": "^2.20.1",
+        "cordo": "^2.26.0",
         "discord-api-types": "^0.38.59",
         "discord.js": "^14.28.1",
         "gpu-time": "^0.5.0",
@@ -50,7 +50,7 @@
 
     "bun-types": ["bun-types@1.2.10", "", { "dependencies": { "@types/node": "*" } }, "sha512-b5ITZMnVdf3m1gMvJHG+gIfeJHiQPJak0f7925Hxu6ZN5VKA8AGy4GZ4lM+Xkn6jtWxg5S3ldWvfmXdvnkp3GQ=="],
 
-    "cordo": ["cordo@2.20.1", "", { "dependencies": { "defu": "^6.1.7", "discord-api-types": "^0.38.57", "discord-interactions": "^4.4.0", "type-fest": "^5.10.0" }, "peerDependencies": { "discord.js": "^14.0.0", "express": "^4.0.0 || ^5.0.0", "hono": "^4.0.0" }, "optionalPeers": ["discord.js", "express", "hono"] }, "sha512-q3FEe1aExs47XKtGZI891n9NJACe/hO3Es/gdTYAwxp3zqwlguLc5z93u3uoCaJoRiy/HzzeeBzrQGWjUY3b0g=="],
+    "cordo": ["cordo@2.26.0", "", { "dependencies": { "defu": "^6.1.7", "discord-api-types": "^0.38.65", "discord-interactions": "^4.4.0", "type-fest": "^5.10.0" }, "peerDependencies": { "discord.js": "^14.0.0", "express": "^4.0.0 || ^5.0.0", "hono": "^4.0.0" }, "optionalPeers": ["discord.js", "express", "hono"] }, "sha512-4bBk7tQcn1QPpLIZVgHHF30tJXF9e/pd9Pm2jaZ9vO/zMdP4keCv/XdAaUMPSu97LC5USPxM8LFVbcyvTwwtQg=="],
 
     "defu": ["defu@6.1.7", "", {}, "sha512-7z22QmUWiQ/2d0KkdYmANbRUVABpZ9SNYyH5vx6PZ+nE5bcC0l7uFvEfHlyld/HcGBFTL536ClDt3DEcSlEJAQ=="],
 
@@ -101,6 +101,8 @@
     "@discordjs/ws/@discordjs/util": ["@discordjs/util@1.1.1", "", {}, "sha512-eddz6UnOBEB1oITPinyrB2Pttej49M9FZQY8NxgEvc3tq6ZICZ19m70RsmzRdDHk80O9NoYN/25AqJl8vPVf/g=="],
 
     "@discordjs/ws/discord-api-types": ["discord-api-types@0.38.15", "", {}, "sha512-RX3skyRH7p6BlHOW62ztdnIc87+wv4TEJEURMir5k5BbRJ10wK1MCqFEO6USHTol3gkiHLE6wWoHhNQ2pqB4AA=="],
+
+    "cordo/discord-api-types": ["discord-api-types@0.38.65", "", {}, "sha512-v6R2dR7/PW0+lItDQJcgQA/40pxPXJ/ofLiqjEEYBK8SsrMxQA5Fis26G8H/2iDgpCzYYwJk1QOp45U2VM2ZYQ=="],
 
     "@discordjs/ws/@discordjs/rest/@sapphire/snowflake": ["@sapphire/snowflake@3.5.3", "", {}, "sha512-jjmJywLAFoWeBi1W7994zZyiNWPIiqRRNAmSERxyg93xRGzNYvGjlZ0gR6x0F4gPRi2+0O6S71kOZYyr3cxaIQ=="],
 

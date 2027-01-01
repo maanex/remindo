@@ -24,17 +24,15 @@ export default defineCordoRoute(i => {
   if (isSubscribedToAll) {
     i.render(
       enforcePrivateResponse(),
-      container(
-        section(
-          text(reminders.length > 1
-            ? 'You are already subscribed to these reminders!'
-            : 'You are already subscribed to this reminder!'),
-        ).decorate(
-          button()
-            .label('Unsubscribe')
-            .style('secondary')
-            .onClick(goto(`reminders/${param}/unsubscribe`, { private: true })),
-        ),
+      section(
+        text(reminders.length > 1
+          ? 'You are already subscribed to these reminders!'
+          : 'You are already subscribed to this reminder!'),
+      ).decorate(
+        button()
+          .label('Unsubscribe?')
+          .style('secondary')
+          .onClick(goto(`reminders/${param}/unsubscribe`, { private: true })),
       ),
     )
     return

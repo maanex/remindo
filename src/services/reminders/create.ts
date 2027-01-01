@@ -1,6 +1,7 @@
 import { button, section, text, type CordoComponent } from "cordo/components"
 import { goto } from "cordo/functions"
 import { resolveTimeRules } from "../../lib/resolve-time"
+import { Emojis } from "../emojis"
 import { registerReminder } from "./index"
 
 /**
@@ -67,7 +68,7 @@ export async function createReminder(params: CreateReminderParams): Promise<Crea
   const subParam = registeredIds.join(',')
   const subscribeButton = button()
     // .label('Remind me too')
-    .emoji({ id: '1561476169767854190' })
+    .emoji(Emojis.plus1)
     .onClick(goto(`reminders/${subParam}/subscribe`, { private: true, asReply: true }))
 
   const recurrenceNote = detectedRrule ? ' 🔄' : ''

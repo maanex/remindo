@@ -57,10 +57,10 @@ export default defineCordoRoute(async i => {
     const delayMs = entry ? entry.time - Date.now() : 0
 
     if (delayMs <= 0) {
-      i.render(...buildReminderComponents(reminder, {
-        snoozeOpen: true,
-        snoozePlaceholder: "Couldn't parse that, try again",
-      }))
+      i.render(
+        enforcePrivateResponse(),
+        text("Couldn't parse that duration. Try something like `45m`, `1h30m`, or `tomorrow at 9am`."),
+      )
       return
     }
 

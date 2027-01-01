@@ -1,7 +1,8 @@
-import { button, section, selectString, text } from 'cordo/components'
+import { button, menuItem, overflowMenu, section, selectString, text } from 'cordo/components'
 import { goto } from 'cordo/functions'
 import { ms } from '../../lib/ms'
 import { renderCordoComponents } from '../../lib/cordo'
+import { Emojis } from '../emojis'
 import type { ReminderData } from './index'
 
 const SNOOZE_OPTIONS = [
@@ -53,7 +54,7 @@ export function buildReminderComponents(data: ReminderData, opts?: ReminderCompo
     return [
       text(pings, content),
       button()
-        .emoji('💤')
+        .emoji(Emojis.zzz)
         .label(opts.snoozeText)
         .style('secondary')
         .onClick(goto(`reminders/${data.id}/subscribe`, { private: true, asReply: true })),
@@ -64,11 +65,28 @@ export function buildReminderComponents(data: ReminderData, opts?: ReminderCompo
     section(
       text(pings, content),
     ).decorate(
-      button()
-        .emoji('💤')
-        .style('secondary')
-        .onClick(goto(`reminders/${data.id}/snooze`)),
-    )
+      overflowMenu()
+        .group(
+          menuItem()
+            .label('Snooze for 2 hours')
+            .emoji(Emojis.zzz)
+            .onClick(goto(`reminders/${data.id}/snooze/2h`)),
+          menuItem()
+            .label('Snooze until tomorrow')
+            .emoji(Emojis.empty)
+            .onClick(goto(`reminders/${data.id}/snooze/tomorrow`)),
+          menuItem()
+            .label('Snooze custom duration')
+            .emoji(Emojis.empty)
+            .onClick(goto(`reminders/${data.id}/snooze/custom`)),
+        )
+        .group(
+          menuItem()
+            .label('Convert to task')
+            .emoji(Emojis.task)
+            .onClick(goto(`reminders/${data.id}/to-task`, { private: true, asReply: true })),
+        ),
+    ),
   ]
 }
 

@@ -9,6 +9,7 @@ export interface Reminder {
   source_id?: string | null
   rrule?: string | null
   snooze_count: number
+  trigger_count: number
   created_at: number
   triggered_at?: number | null
 }
@@ -16,6 +17,16 @@ export interface Reminder {
 export interface ReminderSub {
   reminder_id: string
   user_id: string
+}
+
+export interface Task {
+  id: string
+  user_id: string
+  title: string
+  description?: string | null
+  completed: number
+  created_at: number
+  updated_at: number
 }
 
 export interface TemporaryChannel {
@@ -28,6 +39,14 @@ export interface TemporaryChannel {
 export interface BotMetadata {
   key: string
   value: string
+}
+
+export interface AppEmoji {
+  name: string
+  snowflake: string
+  hash: string
+  created_at: number
+  updated_at: number
 }
 
 export interface XkcdComic {
@@ -55,6 +74,7 @@ CREATE TABLE IF NOT EXISTS reminder (
   source_id TEXT,
   rrule TEXT,
   snooze_count INTEGER NOT NULL DEFAULT 0,
+  trigger_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   triggered_at INTEGER
 );
@@ -63,6 +83,16 @@ CREATE TABLE IF NOT EXISTS reminder_sub (
   reminder_id TEXT NOT NULL REFERENCES reminder(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
   PRIMARY KEY (reminder_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS task (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS temporary_channel (
@@ -75,6 +105,14 @@ CREATE TABLE IF NOT EXISTS temporary_channel (
 CREATE TABLE IF NOT EXISTS bot_metadata (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS emoji (
+  name TEXT PRIMARY KEY NOT NULL,
+  snowflake TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS xkcd_comic (
@@ -122,6 +160,8 @@ END;
 
 CREATE INDEX IF NOT EXISTS idx_reminder_time ON reminder(time);
 CREATE INDEX IF NOT EXISTS idx_reminder_sub_user ON reminder_sub(user_id);
+CREATE INDEX IF NOT EXISTS idx_task_user ON task(user_id);
+CREATE INDEX IF NOT EXISTS idx_task_completed ON task(completed, updated_at);
 CREATE INDEX IF NOT EXISTS idx_temporary_channel_owner ON temporary_channel(owner_id);
 CREATE INDEX IF NOT EXISTS idx_temporary_channel_guild ON temporary_channel(guild_id);
 `
@@ -140,6 +180,11 @@ export function initSchema(db: Database) {
   }
   try {
     db.exec(`ALTER TABLE reminder ADD COLUMN triggered_at INTEGER;`)
+  } catch (_) {
+    // Column already exists
+  }
+  try {
+    db.exec(`ALTER TABLE reminder ADD COLUMN trigger_count INTEGER NOT NULL DEFAULT 0;`)
   } catch (_) {
     // Column already exists
   }

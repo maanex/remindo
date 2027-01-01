@@ -15,6 +15,22 @@ export type IcalEvent = {
   createdAt?: number
 }
 
+export type IcalTodo = {
+  uid: string
+  summary: string
+  description?: string | null
+  completed: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export type ParsedVtodo = {
+  uid?: string
+  summary?: string
+  description?: string | null
+  completed: boolean
+}
+
 const DEFAULT_DURATION = 15 * 60 * 1000
 
 /** Escapes a TEXT value per RFC 5545 §3.3.11 */
@@ -24,6 +40,31 @@ export function escapeIcalText(value: string): string {
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
     .replace(/\r?\n/g, '\\n')
+}
+
+/** Unescapes a TEXT value per RFC 5545 §3.3.11 */
+export function unescapeIcalText(value: string): string {
+  let out = ''
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]!
+    if (ch === '\\' && i + 1 < value.length) {
+      const next = value[++i]!
+      if (next === 'n' || next === 'N') out += '\n'
+      else out += next
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
+/** Unfolds RFC 5545 folded lines (\r\n followed by space or tab) */
+export function unfoldIcalLines(raw: string): string[] {
+  return raw
+    .replace(/\r\n[ \t]/g, '')
+    .replace(/\n[ \t]/g, '')
+    .split(/\r?\n/)
+    .filter(l => l.length > 0)
 }
 
 /** Folds a content line to at most 75 octets per RFC 5545 §3.1 */
@@ -106,7 +147,7 @@ export function buildIcalendar(opts: { name: string, events: IcalEvent[], now?: 
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//cluelessbot//reminders//EN',
+    'PRODID:-//Remindo//reminders//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcalText(opts.name)}`,
@@ -115,21 +156,118 @@ export function buildIcalendar(opts: { name: string, events: IcalEvent[], now?: 
   ]
 
   for (const event of opts.events) {
-    lines.push(
-      'BEGIN:VEVENT',
-      `UID:${event.uid}`,
-      `DTSTAMP:${formatIcalUtc(now)}`,
-      ...(event.createdAt ? [ `CREATED:${formatIcalUtc(event.createdAt)}` ] : []),
-      ...buildTimeLines(event),
-      `SUMMARY:${escapeIcalText(event.summary)}`,
-      ...(event.description ? [ `DESCRIPTION:${escapeIcalText(event.description)}` ] : []),
-      ...(event.url ? [ `URL:${event.url}` ] : []),
-      'END:VEVENT',
-    )
+    lines.push(...buildVeventLines(event, now))
   }
 
   lines.push('END:VCALENDAR')
   return lines.map(foldIcalLine).join('\r\n') + '\r\n'
+}
+
+function buildVeventLines(event: IcalEvent, now: number): string[] {
+  return [
+    'BEGIN:VEVENT',
+    `UID:${event.uid}`,
+    `DTSTAMP:${formatIcalUtc(now)}`,
+    ...(event.createdAt ? [ `CREATED:${formatIcalUtc(event.createdAt)}` ] : []),
+    ...buildTimeLines(event),
+    `SUMMARY:${escapeIcalText(event.summary)}`,
+    ...(event.description ? [ `DESCRIPTION:${escapeIcalText(event.description)}` ] : []),
+    ...(event.url ? [ `URL:${event.url}` ] : []),
+    'END:VEVENT',
+  ]
+}
+
+function buildVtodoLines(todo: IcalTodo, now: number): string[] {
+  return [
+    'BEGIN:VTODO',
+    `UID:${todo.uid}`,
+    `DTSTAMP:${formatIcalUtc(now)}`,
+    `CREATED:${formatIcalUtc(todo.createdAt)}`,
+    `LAST-MODIFIED:${formatIcalUtc(todo.updatedAt)}`,
+    `SUMMARY:${escapeIcalText(todo.summary)}`,
+    ...(todo.description ? [ `DESCRIPTION:${escapeIcalText(todo.description)}` ] : []),
+    `STATUS:${todo.completed ? 'COMPLETED' : 'NEEDS-ACTION'}`,
+    ...(todo.completed ? [ `COMPLETED:${formatIcalUtc(todo.updatedAt)}`, 'PERCENT-COMPLETE:100' ] : [ 'PERCENT-COMPLETE:0' ]),
+    'END:VTODO',
+  ]
+}
+
+export function buildSingleEventIcalendar(event: IcalEvent, now = Date.now()): string {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Remindo//reminders//EN',
+    'CALSCALE:GREGORIAN',
+    ...buildVeventLines(event, now),
+    'END:VCALENDAR',
+  ]
+  return lines.map(foldIcalLine).join('\r\n') + '\r\n'
+}
+
+export function buildSingleTodoIcalendar(todo: IcalTodo, now = Date.now()): string {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Remindo//tasks//EN',
+    'CALSCALE:GREGORIAN',
+    ...buildVtodoLines(todo, now),
+    'END:VCALENDAR',
+  ]
+  return lines.map(foldIcalLine).join('\r\n') + '\r\n'
+}
+
+/** Parses the first VTODO component from an iCalendar payload */
+export function parseVtodo(raw: string): ParsedVtodo | null {
+  const lines = unfoldIcalLines(raw)
+  let inVtodo = false
+  let foundVtodo = false
+  let uid: string | undefined
+  let summary: string | undefined
+  let description: string | null | undefined = undefined
+  let completed = false
+
+  for (const line of lines) {
+    const upper = line.toUpperCase()
+    if (upper === 'BEGIN:VTODO') {
+      inVtodo = true
+      foundVtodo = true
+      continue
+    }
+    if (upper === 'END:VTODO') {
+      break
+    }
+    if (!inVtodo)
+      continue
+
+    const colonIdx = line.indexOf(':')
+    if (colonIdx === -1)
+      continue
+
+    const propHead = line.slice(0, colonIdx).toUpperCase()
+    const propName = propHead.split(';')[0]!
+    const value = line.slice(colonIdx + 1)
+
+    if (propName === 'UID') {
+      uid = value.trim()
+    } else if (propName === 'SUMMARY') {
+      summary = unescapeIcalText(value)
+    } else if (propName === 'DESCRIPTION') {
+      description = unescapeIcalText(value)
+    } else if (propName === 'STATUS') {
+      const status = value.trim().toUpperCase()
+      if (status === 'COMPLETED') completed = true
+      else if (status === 'NEEDS-ACTION' || status === 'IN-PROCESS') completed = false
+    } else if (propName === 'COMPLETED') {
+      if (value.trim().length > 0) completed = true
+    } else if (propName === 'PERCENT-COMPLETE') {
+      if (Number.parseInt(value.trim(), 10) >= 100) completed = true
+    }
+  }
+
+  if (!foundVtodo)
+    return null
+
+  return { uid, summary, description, completed }
 }
 
 // --- Signed feed tokens ---
@@ -144,10 +282,26 @@ type IcalTokenPayload = {
   uid?: string
   gid?: string
   cid?: string
+  v?: number
 }
 
 const SECRET_METADATA_KEY = 'ical_jwt_secret'
+const USER_TOKEN_VERSION_PREFIX = 'user_token_ver:'
 let cachedSecret: string | null = null
+
+export function getUserTokenVersion(userId: string): number {
+  const raw = getMetadata(`${USER_TOKEN_VERSION_PREFIX}${userId}`)
+  if (!raw) return 0
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+}
+
+/** Increments the user's token version, immediately invalidating all previously issued tokens for that user */
+export function rotateUserToken(userId: string): number {
+  const next = getUserTokenVersion(userId) + 1
+  setMetadata(`${USER_TOKEN_VERSION_PREFIX}${userId}`, String(next))
+  return next
+}
 
 /** Uses ICAL_JWT_SECRET if set, otherwise a random secret that is generated once and persisted in the db */
 function getSecret(): string {
@@ -167,7 +321,12 @@ function getSecret(): string {
 
 export async function signIcalToken(scope: IcalScope): Promise<string> {
   const payload: IcalTokenPayload = {}
-  if (scope.userId) payload.uid = scope.userId
+  if (scope.userId) {
+    payload.uid = scope.userId
+    const ver = getUserTokenVersion(scope.userId)
+    if (ver > 0)
+      payload.v = ver
+  }
   if (scope.guildId) payload.gid = scope.guildId
   if (scope.channelId) payload.cid = scope.channelId
 
@@ -177,7 +336,7 @@ export async function signIcalToken(scope: IcalScope): Promise<string> {
   return sign(payload, getSecret(), 'HS256')
 }
 
-/** Returns the scope encoded in the token, or null if the token is invalid */
+/** Returns the scope encoded in the token, or null if the token is invalid or revoked */
 export async function verifyIcalToken(token: string): Promise<IcalScope | null> {
   try {
     const payload = await verify(token, getSecret(), 'HS256') as IcalTokenPayload
@@ -188,6 +347,14 @@ export async function verifyIcalToken(token: string): Promise<IcalScope | null> 
 
     if (!scope.userId && !scope.guildId && !scope.channelId)
       return null
+
+    if (scope.userId) {
+      const currentVer = getUserTokenVersion(scope.userId)
+      const tokenVer = typeof payload.v === 'number' ? payload.v : 0
+      if (tokenVer !== currentVer)
+        return null
+    }
+
     return scope
   } catch {
     return null
@@ -195,10 +362,14 @@ export async function verifyIcalToken(token: string): Promise<IcalScope | null> 
 }
 
 export function getPublicBaseUrl(): string {
-  const base = process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3000}`
+  const base = process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || 3337}`
   return base.replace(/\/+$/, '')
 }
 
 export async function buildIcalUrl(scope: IcalScope): Promise<string> {
   return `${getPublicBaseUrl()}/ical/${await signIcalToken(scope)}`
+}
+
+export async function buildCaldavUrl(scope: IcalScope): Promise<string> {
+  return `${getPublicBaseUrl()}/caldav/${await signIcalToken(scope)}/`
 }
